@@ -12,7 +12,7 @@ import time
 import webbrowser
 
 HOST = "127.0.0.1"
-WINDOW_TITLE = "PoE2 Filter Studio · Alan Zhang"
+WINDOW_TITLE = "DropSense · by Alan Zhang"
 
 
 def safe_stdio():
@@ -49,7 +49,7 @@ def is_studio(port):
             return False
         body = json.loads(response.read(4_000_000))
         return isinstance(body, dict) and (
-            body.get("studio") == "PoE2FilterStudio"
+            body.get("studio") in ("DropSense", "PoE2FilterStudio")
             or {"policy", "tiers", "jewelry", "base_pricing_health", "i18n_items"} <= body.keys()
         )
     except (OSError, ValueError, http.client.HTTPException):
@@ -89,7 +89,33 @@ def open_when_ready(port, url):
         webbrowser.open(url)
 
 
-def run_desktop_window(server, port, url, runtime_root):
+def apply_window_icon(icon_path):
+    if os.name != "nt" or not icon_path.is_file():
+        return
+    try:
+        user32 = ctypes.windll.user32
+        hwnd = 0
+        for _ in range(40):
+            hwnd = user32.FindWindowW(None, WINDOW_TITLE)
+            if hwnd:
+                break
+            time.sleep(0.05)
+        if not hwnd:
+            return
+        IMAGE_ICON = 1
+        LR_LOADFROMFILE = 0x0010
+        WM_SETICON = 0x0080
+        big = user32.LoadImageW(0, str(icon_path), IMAGE_ICON, 48, 48, LR_LOADFROMFILE)
+        small = user32.LoadImageW(0, str(icon_path), IMAGE_ICON, 16, 16, LR_LOADFROMFILE)
+        if big:
+            user32.SendMessageW(hwnd, WM_SETICON, 1, big)
+        if small:
+            user32.SendMessageW(hwnd, WM_SETICON, 0, small)
+    except OSError:
+        pass
+
+
+def run_desktop_window(server, port, url, runtime_root, icon_path):
     import webview
 
     webview.settings["ALLOW_DOWNLOADS"] = True
@@ -109,9 +135,10 @@ def run_desktop_window(server, port, url, runtime_root):
         width=1380,
         height=880,
         min_size=(960, 660),
-        background_color="#0c0e12",
+        background_color="#0c0e11",
         text_select=True,
     )
+    threading.Thread(target=apply_window_icon, args=(icon_path,), daemon=True).start()
     try:
         webview.start(gui="edgechromium", private_mode=False, storage_path=str(profile))
     finally:
@@ -133,14 +160,14 @@ def main():
     url = f"http://{HOST}:{port}"
     if running:
         if sys.stdout:
-            print(f"PoE2 Filter Studio 已在运行，请访问 {url}")
+            print(f"DropSense 已在运行，请访问 {url}")
         if not no_browser:
             webbrowser.open(url)
         return
 
     import uvicorn
     from app.server import app
-    from app.storage import RUNTIME_ROOT
+    from app.storage import BUNDLE_ROOT, RUNTIME_ROOT
 
     if hasattr(signal, "SIGBREAK"):
         signal.signal(signal.SIGBREAK, signal.SIG_IGN)
@@ -151,7 +178,7 @@ def main():
 
     if use_desktop:
         try:
-            run_desktop_window(server, port, url, RUNTIME_ROOT)
+            run_desktop_window(server, port, url, RUNTIME_ROOT, BUNDLE_ROOT / "assets/app.ico")
             return
         except Exception:
             # Gracefully fall back to system browser if WebView2 / pywebview is unavailable.
@@ -160,7 +187,7 @@ def main():
                 server = uvicorn.Server(config)
 
     if sys.stdout:
-        print(f"PoE2 Filter Studio 正在启动：{url}")
+        print(f"DropSense 正在启动：{url}")
         print(f"数据目录：{RUNTIME_ROOT}")
         print("关闭此窗口即可退出程序")
     if not no_browser:

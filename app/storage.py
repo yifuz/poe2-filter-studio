@@ -12,7 +12,12 @@ def resolve_roots(system=sys, env=os.environ):
     custom = env.get("POE2_STUDIO_DATA_DIR")
     if custom:
         return bundle, Path(custom).expanduser().resolve()
-    return bundle, Path(system.executable).resolve().parent / "poe2_filter_data" if frozen else bundle
+    if not frozen:
+        return bundle, bundle
+    exe_dir = Path(system.executable).resolve().parent
+    legacy = exe_dir / "poe2_filter_data"
+    current = exe_dir / "dropsense_data"
+    return bundle, legacy if legacy.is_dir() and not current.exists() else current
 
 
 def bootstrap(bundle, runtime):

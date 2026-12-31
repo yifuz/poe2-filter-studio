@@ -1,1 +1,1 @@
-"""PoE2 Filter Studio."""
+"""DropSense — PoE 2 price-driven loot filter studio."""

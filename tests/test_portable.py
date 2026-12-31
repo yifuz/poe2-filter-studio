@@ -22,6 +22,8 @@ class PortableTests(unittest.TestCase):
         self.assertEqual(storage.resolve_roots(SimpleNamespace(), self.env), (repo, self.runtime))
 
     def test_frozen_and_override(self):
+        self.assertEqual(storage.resolve_roots(self.system, {}), (self.bundle, self.root / "dropsense_data"))
+        (self.root / "poe2_filter_data").mkdir()
         self.assertEqual(storage.resolve_roots(self.system, {}), (self.bundle, self.root / "poe2_filter_data"))
         self.assertEqual(storage.resolve_roots(self.system, self.env), (self.bundle, self.runtime))
 

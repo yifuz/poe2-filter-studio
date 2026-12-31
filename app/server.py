@@ -61,7 +61,7 @@ def state(request):
     pool = candidates(b, p, bases)
     return JSONResponse(
         {
-            "studio": "PoE2FilterStudio",
+            "studio": "DropSense",
             "policy": p.model_dump(),
             "tiers": p.thresholds(),
             "rates": m.get("rates"),

@@ -1,4 +1,4 @@
-"""JSON CLI for PoE2 Filter Studio."""
+"""JSON CLI for DropSense."""
 
 import argparse
 import asyncio

@@ -17,10 +17,10 @@ def main():
         venv.create(env, with_pip=True)
     for command in (
         ["pip", "install", "--disable-pip-version-check", "-r", "requirements.txt", "pyinstaller", "tzdata", "pywebview"],
-        ["PyInstaller", "--clean", "--noconfirm", "PoE2FilterStudio.spec"],
+        ["PyInstaller", "--clean", "--noconfirm", "DropSense.spec"],
     ):
         subprocess.run([str(python), "-I", "-m", *command], cwd=ROOT, check=True)
-    print(ROOT / "dist/PoE2FilterStudio.exe")
+    print(ROOT / "dist/DropSense.exe")
 
 
 if __name__ == "__main__":

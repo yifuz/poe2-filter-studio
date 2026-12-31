@@ -10,5 +10,6 @@ output/*.filter
 *.tmp
 .build-venv/
 build/
+dropsense_data/
 poe2_filter_data/
 webview_profile/

@@ -10,5 +10,5 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-echo Built dist\PoE2FilterStudio.exe
+echo Built dist\DropSense.exe
 exit /b 0

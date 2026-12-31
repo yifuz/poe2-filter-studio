@@ -1,4 +1,4 @@
-# PoE2 Filter Studio
+# DropSense
 
 > by **Alan Zhang**
 
@@ -8,7 +8,7 @@
 
 ## 核心特性
 
-- **无黑窗独立桌面端**：单文件 `PoE2FilterStudio.exe`（基于 Windows WebView2），双击即开独立窗口，无需安装 Python，关闭窗口自动退出无残留。
+- **无黑窗独立桌面端**：单文件 `DropSense.exe`（基于 Windows WebView2），配有专属暗金魔镜图标，双击即开独立窗口，无需安装 Python，关闭窗口自动退出无残留。
 - **纯市价（C）驱动**：接入 `poe2scout` 实时同步赛季列表（自动兼容未来新赛季）、汇率、通货、赛季通货、血脉宝石与传奇价格；自动计算可堆叠物品的 `StackSize` 豁免，同底多传奇按最高价防漏，未知新物品由末尾安全规则兜底。
 - **一键智能白底更新**：双桶独立滑动窗口限流 + 异步流水线，先扫 5 大分类高价热门底材并精查复核（完成后立即同步一次过滤），再自动跳过 7 天内新鲜缓存按高物等剪枝补齐。
 - **饰品蓝 / 黄博弈预设**：内置「常规打宝 / 蓝底赌高词 / 极严少弯腰」三套常用 T 级预设，支持自定义底材勾选。
@@ -22,14 +22,14 @@
 
 ### 方式一：Windows 单文件桌面版（推荐）
 
-1. 前往 [Releases](https://github.com/yifuz/poe2-filter-studio/releases) 下载最新版 `PoE2FilterStudio.exe`。
+1. 前往 [Releases](https://github.com/yifuz/poe2-filter-studio/releases) 下载最新版 `DropSense.exe`。
 2. 将文件放进任意可写文件夹并双击打开（无需 Python）。
-3. 首次启动会自动生成同级目录 `poe2_filter_data/` 存放你的个人策略、行情缓存与备份，并预置一份最新实盘行情与白底快照。
+3. 首次启动会自动生成同级目录 `dropsense_data/` 存放你的个人策略、行情缓存与备份（老版本已有的 `poe2_filter_data/` 会自动兼容沿用），并预置一份最新实盘行情与白底快照。
 4. 点顶栏 **「刷新市价」** 拉取最新行情，调整最低价值后点 **「立即覆盖写入」**（或开启自动覆盖），回游戏内重载过滤器即可。
 
 > **小提示**
 > - 如需沿用自定义语音包，请将本地 `音效\` 文件夹放在游戏过滤目录下；没有语音包时在「音效模式」切至 **游戏内置音效** 即可。
-> - 后续升级只需直接替换新版 `PoE2FilterStudio.exe`，保留 `poe2_filter_data/` 目录，个人配置与缓存不会丢失。
+> - 后续升级只需直接替换新版 `DropSense.exe`，保留 `dropsense_data/`（或旧版 `poe2_filter_data/`）目录，个人配置与缓存不会丢失。
 > - 如极少数旧系统缺少 WebView2 Runtime，程序会自动回退至系统默认浏览器打开（也可通过命令行参数 `--browser` 手动使用浏览器模式）。
 
 ### 方式二：源码运行 / 自行打包
@@ -43,7 +43,7 @@ cd poe2-filter-studio
 # 直接启动本地网页版
 .\start.bat
 
-# 重新打包单文件无黑窗 EXE（输出至 dist\PoE2FilterStudio.exe）
+# 重新打包单文件无黑窗 EXE（输出至 dist\DropSense.exe）
 .\build_exe.bat
 ```
 

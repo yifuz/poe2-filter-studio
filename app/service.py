@@ -32,7 +32,7 @@ def trade_args(p, limit=None):
     return p.league, pool[:limit], rates, session
 
 
-FILENAME = "poe2_filter_studio.filter"
+FILENAME = "dropsense.filter"
 DEFAULT_DIR = Path.home() / "Documents/My Games/Path of Exile 2"
 write_lock = RLock()
 

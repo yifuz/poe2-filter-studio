@@ -349,7 +349,7 @@ def compile_filter(template_bundle, policy: Policy, market_snapshot, base_snapsh
     builder = Builder(template_bundle, policy, base_snapshot)
     rows = builder.priced(market_snapshot)
     bases, hot = builder.gear(base_snapshot)
-    text = f"# PoE2 Filter Studio | {policy.league}\n\n" + "\n\n".join(builder.blocks) + "\n"
+    text = f"# DropSense | {policy.league}\n\n" + "\n\n".join(builder.blocks) + "\n"
     errors = validate_filter(text)
     stats = {
         "blocks": len(builder.blocks),

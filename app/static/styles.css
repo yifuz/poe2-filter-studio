@@ -28,7 +28,7 @@ header{position:sticky;top:0;z-index:4;background:rgba(12,14,17,.9);backdrop-fil
 h1,h2,p{margin:0}
 h1{font:600 18px Georgia,serif;letter-spacing:-.3px;color:var(--gold);gap:6px;white-space:nowrap;flex-shrink:0}
 h1 span{color:var(--ink)}
-h1 svg{width:24px;height:26px;stroke:var(--gold);stroke-width:1.6;fill:rgba(223,184,121,.1)}
+h1 .brand-icon{width:28px;height:28px;border-radius:6px;flex-shrink:0}
 h1 .author{font:400 12px/1 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--muted);margin-left:4px;letter-spacing:.2px}
 h2{font-size:15px;font-weight:600;color:var(--ink);margin-right:auto}
 h2 span,.hint,.meta,.ends,footer,#count,small{color:var(--muted);font-size:12.5px}
