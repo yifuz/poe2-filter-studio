@@ -37,6 +37,9 @@ KEYS = {
 }
 ORDER = "SABC"
 
+# Scout and saved pins can retain old labels after a game rename.
+FILTER_BASE_NAMES = {"Rune of Acrobatics": "Rune of Liberation"}
+
 
 @dataclass
 class CompileResult:
@@ -86,7 +89,8 @@ def stack_size(threshold, price, maximum):
 
 
 def exact(*names):
-    return "BaseType == " + " ".join(f'"{x}"' for x in sorted(set(names)))
+    canonical = {FILTER_BASE_NAMES.get(name, name) for name in names}
+    return "BaseType == " + " ".join(f'"{x}"' for x in sorted(canonical))
 
 
 def tier_for(price, tiers):
@@ -237,7 +241,7 @@ class Builder:
             if r["stack"] and not hide:
                 cond.append(f"StackSize >= {r['stack']}")
             price = r["price_chaos"]
-            label = ("同底最高 " if r["is_multi_base"] else "") + r["name"]
+            label = ("同底最高 " if r["is_multi_base"] else "") + FILTER_BASE_NAMES.get(r["name"], r["name"])
             label += f" {price:.6g}C" if price else " 未定价"
             if hide:
                 self.add("Hide # " + label, cond)

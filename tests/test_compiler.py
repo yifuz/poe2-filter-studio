@@ -38,6 +38,22 @@ def build(items=(), groups=None, quotes=(), previous=None, **options):
     )
 
 
+class FilterNameTests(unittest.TestCase):
+    def test_renamed_rune(self):
+        old, current = "Rune of Acrobatics", "Rune of Liberation"
+        for name in (old, current):
+            with self.subTest(name=name):
+                result = build([currency(name, 1, "runes")], pins={"show": {name: "S"}})
+                self.assertIn(f'BaseType == "{current}"', result.filter_text)
+                self.assertNotIn(old, result.filter_text)
+                self.assertEqual(result.items_preview[0]["tier"], "S")
+                self.assertEqual(result.items_preview[0]["base_type"], name)
+        hidden = build(pins={"hide": [old]}).filter_text
+        self.assertIn(f'Hide # {current} ', hidden)
+        self.assertIn(f'BaseType == "{current}"', hidden)
+        self.assertNotIn(old, hidden)
+
+
 class ExtractionTests(unittest.TestCase):
     @unittest.skipUnless(SOURCE.exists(), "可分发版本没有原始模板")
     def test_reproducible_extraction(self):
