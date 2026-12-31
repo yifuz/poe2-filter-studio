@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PoE2 Filter Studio · Alan Zhang</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/i18n.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+<header><div class="wrap bar">
+  <h1><svg viewBox="0 0 44 48" aria-hidden="true"><path d="M22 2 42 16 22 46 2 16Z M2 16H42 M22 2 12 16 22 46 32 16Z M12 16 22 26 32 16 M22 2V26"/></svg>PoE2 <span>Filter Studio</span><small class="author">by Alan Zhang</small></h1>
+  <div class="row item-lang" id="itemLang" title="游戏物品名称语言（界面固定简体中文）"><span>物品</span><div class="row segment"><button data-item-lang="zh-TW">繁中</button><button data-item-lang="en">EN</button></div></div>
+  <select id="league" aria-label="赛季"></select>
+  <span id="rates">读取汇率…</span>
+  <button id="refresh"><i data-icon="refresh"></i>刷新市价</button>
+  <button id="trade">刷新白底</button>
+  <button class="primary" id="export">立即覆盖写入</button>
+  <button id="download"><i data-icon="download"></i>下载 .filter</button>
+  <button id="path" title="游戏目录设置" aria-label="游戏目录设置"><i data-icon="folder"></i></button>
+</div></header>
+<main class="wrap">
+  <div class="row base-progress" id="job" hidden><progress id="bar" aria-labelledby="progress"></progress><span id="progress" role="status"></span><button id="cancel">取消</button></div>
+  <div id="pathBox" class="panel row" hidden><label>导出目录路径<input id="dir" size="45" placeholder="留空自动检测"></label><label>过滤器文件名<input id="filename" size="28"></label><label>自动覆盖写入<input id="autoDir" class="switch" type="checkbox"></label><button id="saveDir">保存设置</button></div>
+  <div class="meta row"><span class="live" id="updated">读取行情…</span><label>自动覆盖<input class="switch" type="checkbox" id="auto"></label><span id="sync" role="status"></span><span id="saved" role="status"></span></div>
+  <section class="panel hero">
+    <div class="threshold">
+      <div class="row"><h2>最低捡取价值 <span>(C)</span></h2><span class="hint">按混沌石计价</span></div>
+      <div class="row amount"><input id="amount" type="number" min=".001" step="any" aria-label="最低捡取价值"><b>C</b><div id="chips" class="row"></div></div>
+      <input type="range" id="slider" min="0.1" max="10" step="0.1" aria-label="调整最低捡取价值">
+      <div class="row ends"><span>0.1 C</span><span>10 C</span></div>
+    </div>
+    <div class="levels">
+      <div class="row"><h2>价值分档</h2><label class="row">自动缩放<input class="switch" type="checkbox" data-field="auto_scale_tiers"></label></div>
+      <div id="tiers"></div>
+      <div id="summary" class="row"></div>
+    </div>
+  </section>
+  <div class="cards">
+    <section class="panel">
+      <div class="row"><h2><i data-icon="layers"></i>白底筛选</h2><label>白底 ≥ <input data-field="bases.min_chaos" type="number" min=".001" step="any"> C</label><input class="switch" data-field="bases.enabled" type="checkbox" aria-label="白底筛选"></div>
+      <div class="health row"><span id="health"></span><button id="goLogin"></button></div>
+      <div class="row"><div><strong>当前已入选白底</strong><p id="breakdown" class="hint"></p></div><button id="toggleSelected" class="fold-btn">收起列表</button></div>
+      <div id="selectedWrap">
+        <div id="selected" class="pills"></div>
+        <div class="row" style="margin-top:10px"><button id="expand" hidden></button><button id="jump">在白底管理中查看已入选</button></div>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="row"><h2><i data-icon="layers"></i>热门底材蓝 / 黄装联动</h2><input class="switch" type="checkbox" data-field="bases.auto_link_hot_bases" aria-label="热门底材蓝 / 黄装联动"></div>
+      <div class="row fields"><label>热门触发 ≥ <input data-field="bases.hot_base_min_chaos" type="number" min="0.001" step="any"> C</label></div>
+      <div class="row fields"><label>蓝装 ≥ T<input data-field="bases.hot_base_magic_tier" type="number" min="1" max="5"></label><label>黄装 ≥ T<input data-field="bases.hot_base_rare_tier" type="number" min="1" max="5"></label></div>
+      <div class="row"><strong id="hotTitle"></strong><button id="toggleLinked" class="fold-btn">收起列表</button></div>
+      <div id="linked" class="pills"></div>
+    </section>
+    <section class="panel">
+      <div class="row"><h2><i data-icon="gem"></i>饰品蓝 / 黄博弈</h2><input class="switch" type="checkbox" data-field="jewelry_gamble.enabled" aria-label="饰品蓝 / 黄博弈"></div>
+      <div class="row fields"><label>物等 ≥ <input data-field="jewelry_gamble.min_ilvl" type="number" min="1" max="100"></label><label>蓝 T<input data-field="jewelry_gamble.magic_min_tier" type="number" min="1" max="5"></label><label>黄 T<input data-field="jewelry_gamble.rare_min_tier" type="number" min="1" max="5"></label></div>
+      <div class="row" id="pool"><button id="rings"></button><button id="amulets"></button></div>
+      <div class="row" id="jewelryPresets"></div>
+    </section>
+    <section class="panel">
+      <div class="row"><h2><i data-icon="volume"></i>音效模式</h2><label>音量 <input type="number" min="0" max="300" data-field="sound_volume"></label></div>
+      <div class="row segment"><button data-mode="custom_mp3">原版语音包</button><button data-mode="builtin">游戏内置音效</button></div>
+      <div class="hint" id="audioStatus"></div>
+    </section>
+  </div>
+  <div id="poolBox" class="panel" hidden></div>
+  <nav class="row" aria-label="工作区">
+    <button data-tab="market" class="active"><i data-icon="search"></i>物价速查 &amp; 黑白名单</button>
+    <button data-tab="bases"><i data-icon="layers"></i>白底市价管理</button>
+    <button data-tab="advanced"><i data-icon="sliders"></i>变动清单 &amp; AI 配置</button>
+  </nav>
+  <section id="market">
+    <div class="row filters">
+      <label class="search row"><i data-icon="search"></i><input id="query" placeholder="搜索物品、传奇或底材名称…" aria-label="搜索物品"></label>
+      <select id="category" aria-label="物品类别"></select>
+      <select id="visibility" aria-label="可见性"><option value="">全部状态</option><option value="show">显示</option><option value="hide">隐藏</option><option value="multi">同底传奇</option><option value="stack">堆叠显示</option><option value="pin">已固定</option></select>
+      <span id="count"></span>
+    </div>
+    <div class="table"><table><thead><tr><th>物品 / 底材</th><th>价格 C / E / D</th><th>24h</th><th>掉落预览</th><th>试听</th><th>个人规则</th></tr></thead><tbody id="rows"></tbody></table></div>
+    <div class="row pager"><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div>
+  </section>
+  <section id="bases" hidden>
+    <div class="panel">
+      <div class="row"><h2>Trade2 · 未腐化普通底材</h2>
+        <button id="refreshBases">更新白底价格</button>
+      </div>
+      <div class="row base-progress" id="baseJob" hidden><progress id="baseBar" aria-labelledby="baseProgress"></progress><span id="baseProgress" role="status"></span><button id="baseCancel">取消</button></div>
+      <p class="hint" id="checked"></p>
+      <form id="addBase" class="row">
+        <label>英文底材 <input id="baseName" required placeholder="Utility Belt"></label>
+        <label>物等 <input id="ilvl" type="number" value="81" min="1" max="100" required></label>
+        <label>备注 <input id="note"></label><button>添加候选</button>
+      </form>
+      <details id="login"><summary>登录设置 · POESESSID</summary>
+        <div class="health" id="baseHealth"></div>
+        <p>可选。仅在本机明文保存至 local_settings.json。请勿分享，留空保存可清除。</p>
+        <div class="row"><input type="password" id="session" aria-label="POESESSID" autocomplete="off"><span id="sessionState"></span><button id="saveSession">保存并验证登录</button><button id="testSession">测试连接</button></div>
+        <p role="status" id="authResult"></p>
+        <details id="sessionGuide">
+          <summary>30 秒获取 POESESSID</summary>
+          <ol>
+            <li><span>打开</span> <a href="https://www.pathofexile.com/trade2" target="_blank" rel="noopener noreferrer">Trade2</a> <span>并登录国际服账号。</span></li>
+            <li>按 F12，打开 Application（应用程序）面板。</li>
+            <li>展开 Cookies，选中 https://www.pathofexile.com，复制 POESESSID 的 Value（值）。</li>
+            <li>粘贴到上方输入框，点击「保存并验证登录」。</li>
+          </ol>
+          <p>如果「测试连接」显示免登录直连可用，可直接刷新白底。</p>
+        </details>
+      </details>
+    </div>
+    <div class="row" id="baseFilters"></div>
+    <div id="groups"></div>
+  </section>
+  <section id="advanced" hidden>
+    <h2 id="diffTitle"></h2><div id="diff"></div>
+    <details class="panel"><summary>后期静态规则</summary><div id="sections"></div></details>
+    <section class="panel">
+      <div class="row"><h2>policy.json</h2><button id="import">导入 JSON</button><input hidden id="file" type="file" accept=".json"><button id="saveJson">导出 JSON</button><button class="primary" id="apply">应用修改</button></div>
+      <textarea id="json" aria-label="策略 JSON" spellcheck="false"></textarea>
+    </section>
+  </section>
+  <footer>PoE2 Filter Studio · 非官方工具，与 Grinding Gear Games 无关联。市价来自 poe2scout，白底挂牌价仅供参考。</footer>
+</main>
+<div id="toast" role="alert" hidden></div>
+</body>
+</html>

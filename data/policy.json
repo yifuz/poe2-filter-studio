@@ -1,0 +1,72 @@
+{
+  "league": "Conquerors of Wraeclast",
+  "min_chaos": 0.5,
+  "tiers": {
+    "S": 50.0,
+    "A": 10.0,
+    "B": 2.0,
+    "C": 0.5
+  },
+  "auto_scale_tiers": true,
+  "category_overrides": {},
+  "stack_scaling": {
+    "enabled": true,
+    "min_stack_total_chaos": null
+  },
+  "sound_mode": "custom_mp3",
+  "sound_volume": 300,
+  "pins": {
+    "show": {},
+    "hide": []
+  },
+  "bases": {
+    "enabled": true,
+    "min_chaos": 0.5,
+    "auto_link_hot_bases": true,
+    "hot_base_min_chaos": 5.0,
+    "hot_base_magic_tier": 3,
+    "hot_base_rare_tier": 4,
+    "custom_candidates": [],
+    "pin_show": [],
+    "pin_hide": []
+  },
+  "jewelry_gamble": {
+    "enabled": true,
+    "min_ilvl": 81,
+    "magic_min_tier": 3,
+    "rare_min_tier": 4,
+    "rings": [
+      "Breach Ring",
+      "Gold Ring",
+      "Amethyst Ring",
+      "Prismatic Ring"
+    ],
+    "amulets": [
+      "Solar Amulet",
+      "Gold Amulet",
+      "Stellar Amulet",
+      "Amber Amulet"
+    ]
+  },
+  "static_sections": {
+    "gold_keys": true,
+    "maps": true,
+    "fragments": true,
+    "tablets": true,
+    "jewels": true,
+    "flasks_charms": true,
+    "gems": true,
+    "special_mods": true,
+    "identified_mods": true,
+    "league_bases": true,
+    "twice_corrupted": true,
+    "exceptional": true,
+    "gear_tiers": true,
+    "salvage": true,
+    "coins": true,
+    "wombgifts": true,
+    "relics": true,
+    "quest": true,
+    "gear_hide": true
+  }
+}

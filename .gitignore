@@ -1,0 +1,13 @@
+_reference/
+local_settings.json
+backups/
+.venv/
+__pycache__/
+*.pyc
+*.mp3
+dist/
+output/*.filter
+*.tmp
+.build-venv/
+build/
+poe2_filter_data/
