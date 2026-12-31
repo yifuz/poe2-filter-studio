@@ -69,6 +69,7 @@ def atomic(path, text):
             tmp.unlink(missing_ok=True)
 
 
+FRESH = not POLICY.exists() and not LOCAL.exists()
 bootstrap(BUNDLE_ROOT, RUNTIME_ROOT)
 
 

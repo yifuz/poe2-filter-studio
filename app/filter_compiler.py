@@ -6,6 +6,8 @@ from decimal import Decimal
 from math import ceil
 
 from .models import Policy, candidates
+from .profile import encode_policy
+from .pickup import JEWELS, group_for, pickup_rule
 
 KEYS = {
     "BaseType",
@@ -108,7 +110,7 @@ def stack_size(threshold, price, maximum):
     if not price or price <= 0 or maximum < 2:
         return None
     n = ceil(Decimal(str(threshold)) / Decimal(str(price)))
-    return n if 1 <= n <= min(20, maximum) else None
+    return n if 1 <= n <= maximum else None
 
 
 def exact(*names):
@@ -127,20 +129,31 @@ def classify(p, row):
     show = [p.pins.show[a] for a in aliases if a in p.pins.show]
     if show:
         return "show", min(show, key=ORDER.index), None
-    if set(aliases).intersection(p.pins.hide):
-        return "hide", None, None
-    floor = p.min_chaos if p.auto_scale_tiers else max(p.min_chaos, p.tiers["C"])
-    limit = p.category_overrides.get(cat, floor)
-    if price and price >= limit:
-        return "auto", tier_for(price, p.thresholds()), None
+    # Keep the configured pin in mode, even when value wins the visibility decision.
+    mode = "hide" if aliases.intersection(p.pins.hide) else "auto"
+    rule = pickup_rule(p, cat, row["base_type"])
+    hidden = mode == "hide" or rule == "hide"
+    if price and price >= p.min_chaos:
+        return mode, tier_for(price, p.thresholds()), None
+    maximum = row.get("max_stack_size", 1)
+    stackable = not unique and p.stack_scaling.enabled
+    if hidden:
+        n = stack_size(p.min_chaos, price, maximum) if stackable else None
+        return mode, "C" if n else None, n
     if not price or price < 0 or any((u.get("price_chaos") or 0) <= 0 for u in row.get("uniques", [])):
         return "protected", "?", None
-    if not unique and p.stack_scaling.enabled:
-        n = stack_size(
-            p.stack_scaling.min_stack_total_chaos or limit, price, row.get("max_stack_size", 1)
-        )
+    # Lower category thresholds can show additional drops, never veto the global floor.
+    limit = min(p.min_chaos, p.category_overrides.get(cat, p.min_chaos))
+    if rule == "show" or price >= limit:
+        return "auto", tier_for(price, p.thresholds()), None
+    manual = rule if isinstance(rule, int) and rule <= maximum else None
+    if stackable:
+        threshold = min(p.min_chaos, p.stack_scaling.min_stack_total_chaos or limit)
+        n = stack_size(threshold, price, maximum)
         if n:
-            return "auto", "C", n
+            return "auto", "C", min(n, manual or n)
+    if manual:
+        return "auto", "C", manual
     return "auto", None, None
 
 
@@ -148,7 +161,7 @@ def market_rows(market, p):
     known = set()
     for item in market.get("currencies", []):
         known.update(base_aliases(item["base_type"]))
-        yield dict(item, is_multi_base=False)
+        yield dict(item, is_multi_base=False, pickup_group=group_for(item["category"], item["base_type"]))
     # Merge legacy and current bases before pricing so the first matching
     # filter rule cannot hide a more valuable unique on the same base.
     groups = {}
@@ -264,7 +277,11 @@ class Builder:
             mode, tier, n = classify(self.p, row)
             cat = "multi" if row["is_multi_base"] else row["category"]
             style = self.style(cat, tier, row["name"]) if tier else None
-            preview.append(dict(row, tier=tier, stack=n, mode=mode, visible=bool(tier), style=style))
+            hide_requested = mode == "hide" or (
+                mode == "auto" and pickup_rule(self.p, row["category"], row["base_type"]) == "hide"
+            )
+            preview.append(dict(row, tier=tier, stack=n, mode=mode, visible=bool(tier), style=style,
+                                value_override=hide_requested and bool(tier)))
 
         def emit(r, hide=False):
             base, tier = r["base_type"], r["tier"]
@@ -284,6 +301,8 @@ class Builder:
         for r in preview:
             if r["mode"] in ("show", "hide"):
                 emit(r, not r["visible"])
+                if r["stack"]:
+                    emit(r, True)
         for name in self.p.bases.pin_hide:
             self.add("Hide # 白底必藏", [exact(name), "Rarity Normal"])
         for name in dict.fromkeys(self.p.bases.pin_show):
@@ -318,6 +337,25 @@ class Builder:
                 if not r["visible"] or r["stack"]:
                     emit(r, True)
         return preview
+
+    def jewel_rules(self):
+        # Leave identified rolls and unique jewels to their existing rules.
+        if self.p.jewels.protect_corrupted:
+            self.add("Show # 腐化珠宝保护", ['Class "Jewels"', exact(*JEWELS),
+                     "Identified False", "Rarity Magic Rare", "Corrupted True"],
+                     self.style("Rare", "B"), False)
+        for rarity in ("magic", "rare"):
+            selected = self.p.jewels.selected(rarity)
+            for visible in (True, False):
+                names = [n for n in JEWELS if (n in selected) == visible]
+                if not names:
+                    continue
+                conditions = ['Class "Jewels"', exact(*names), "Identified False",
+                              "Rarity " + rarity.title()]
+                if self.p.jewels.protect_corrupted:
+                    conditions.append("Corrupted False")
+                style = self.style(rarity.title(), "B") if visible else None
+                self.add(("Show" if visible else "Hide") + " # 未鉴定珠宝", conditions, style, False)
 
     def gear(self, cache):
         p, b, j = self.p, self.p.bases, self.p.jewelry_gamble
@@ -357,6 +395,8 @@ class Builder:
                     )
         for section, rules in self.b["static_sections"].items():
             if p.static_sections.get(section, True):
+                if section == "jewels":
+                    self.jewel_rules()
                 for rule in rules:
                     # Legacy jewelry fallback would re-enable deselected bases and lower ilvls.
                     header = self.b["themes"][rule["theme"]]["header"]
@@ -386,7 +426,7 @@ def compile_filter(template_bundle, policy: Policy, market_snapshot, base_snapsh
     builder = Builder(template_bundle, policy, base_snapshot)
     rows = builder.priced(market_snapshot)
     bases, hot = builder.gear(base_snapshot)
-    text = f"# DropSense | {policy.league}\n\n" + "\n\n".join(builder.blocks) + "\n"
+    text = f"# DropSense | {policy.league}\n{encode_policy(policy)}\n" + "\n\n".join(builder.blocks) + "\n"
     errors = validate_filter(text)
     stats = {
         "blocks": len(builder.blocks),

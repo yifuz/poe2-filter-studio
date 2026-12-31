@@ -29,6 +29,8 @@ h1,h2,p{margin:0}
 h1{font:600 18px Georgia,serif;letter-spacing:-.3px;color:var(--gold);gap:6px;white-space:nowrap;flex-shrink:0}
 h1 span{color:var(--ink)}
 h1 .brand-icon{width:28px;height:28px;border-radius:6px;flex-shrink:0}
+h1 #appVersion{font:600 12px/1 "Segoe UI",sans-serif;color:var(--gold);letter-spacing:0}
+@media(max-width:1300px){h1 .author{display:none}}
 h1 .author{font:400 12px/1 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--muted);margin-left:4px;letter-spacing:.2px}
 h2{font-size:15px;font-weight:600;color:var(--ink);margin-right:auto}
 h2 span,.hint,.meta,.ends,footer,#count,small{color:var(--muted);font-size:12.5px}
@@ -234,3 +236,16 @@ footer{padding:24px 0 32px;text-align:center}
   .row button,#poolBox button,select{min-height:38px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+.pickup-cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+.pick-presets button{padding:5px 10px;font-size:12.5px}
+#pickupEditor{margin-bottom:14px}
+#pickList strong{flex:1;overflow-wrap:anywhere}
+#pickList .pill{flex-wrap:wrap}
+#pickList label{color:var(--ink-2);margin-right:10px}
+#pickList input[type=checkbox]{accent-color:var(--gold)}
+#pickList select,#pickSearch,#folders{max-width:100%}
+#release{color:var(--gold)}
+.detect-row{width:100%}
+@media(max-width:1080px){.pickup-cards{grid-template-columns:1fr}}
+.pickup-cards{scroll-margin-top:calc(var(--header-height,62px) + 12px)}

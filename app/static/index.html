@@ -7,11 +7,12 @@
   <link rel="icon" type="image/png" href="/static/icon.png">
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/i18n.js" defer></script>
+  <script src="/static/pickup.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
 <body>
 <header><div class="wrap bar">
-  <h1><img class="brand-icon" src="/static/icon.png" alt="">Drop<span>Sense</span><small class="author">by Alan Zhang</small></h1>
+  <h1><img class="brand-icon" src="/static/icon.png" alt="">Drop<span>Sense</span><small id="appVersion"></small><small class="author">by Alan Zhang</small></h1>
   <div class="bar-tools">
     <select id="league" aria-label="赛季"></select>
     <span id="rates">读取汇率…</span>
@@ -30,15 +31,23 @@
     <label>文件名<input id="filename" size="24"></label>
     <label class="inline-toggle">自动覆盖写入<input id="autoDir" class="switch" type="checkbox"></label>
     <button id="saveDir" class="primary">保存设置</button>
+    <div class="row detect-row">
+      <span class="hint" id="detected"></span>
+      <select id="folders" aria-label="已检测的过滤器目录"></select>
+      <button id="detect" class="link-btn">使用检测目录</button>
+      <label class="inline-toggle">启动时检查更新<input id="checkUpdates" class="switch" type="checkbox"></label>
+    </div>
   </div>
   <div class="meta row">
     <span class="live" id="updated">读取行情…</span>
     <span id="sync" role="status"></span>
     <span id="saved" role="status"></span>
+    <button id="checkVersion" class="link-btn">检查更新</button>
+    <a id="release" target="_blank" rel="noopener noreferrer" hidden></a>
   </div>
   <section class="panel hero">
     <div class="threshold">
-      <div class="row"><h2>最低捡取价值 <span>(C)</span></h2><span class="hint">按混沌石计价</span></div>
+      <div class="row"><h2>最低捡取价值 <span>(C)</span></h2><span class="hint">达标优先显示 · 白底独立筛选</span></div>
       <div class="row amount"><input id="amount" type="number" min=".001" step="any" aria-label="最低捡取价值"><b>C</b><div id="chips" class="row"></div></div>
       <input type="range" id="slider" min="0.1" max="10" step="0.1" aria-label="调整最低捡取价值">
       <div class="row ends"><span>0.1 C</span><span>10 C</span></div>
@@ -52,7 +61,7 @@
   <div class="cards">
     <section class="panel card">
       <div class="row card-head">
-        <h2><i data-icon="layers"></i>白底筛选</h2>
+        <h2 title="独立使用白底门槛与白底名单，不受全局门槛影响"><i data-icon="layers"></i>白底筛选</h2>
         <label class="num-field">≥ <input data-field="bases.min_chaos" type="number" min=".001" step="any"> C</label>
         <input class="switch" data-field="bases.enabled" type="checkbox" aria-label="白底筛选">
       </div>
@@ -107,6 +116,18 @@
     </section>
   </div>
   <div id="poolBox" class="panel" hidden></div>
+  <div class="cards pickup-cards" id="pickupCards"></div>
+  <section id="pickupEditor" class="panel" hidden>
+    <div class="row card-head">
+      <h2 id="pickupTitle"></h2>
+      <select id="pickGroup" aria-label="选择玩法"></select>
+      <select id="groupMode" aria-label="玩法默认规则"></select>
+      <input id="pickSearch" type="search" placeholder="搜索繁中或英文名称" aria-label="筛选物品">
+      <button class="link-btn" id="closePick">收起</button>
+    </div>
+    <p class="hint" id="pickTip"></p>
+    <div id="pickList" class="pills"></div>
+  </section>
   <nav class="row" aria-label="工作区">
     <button data-tab="market" class="active">物价速查 &amp; 黑白名单</button>
     <button data-tab="bases">白底管理</button>
@@ -174,8 +195,8 @@
     </div>
     <details class="panel"><summary>后期静态规则（地图 / 词缀 / 卓越装备等）</summary><div id="sections"></div></details>
     <details class="panel">
-      <summary>策略导入 / 导出（JSON · 朋友分享与 AI 接口）</summary>
-      <div class="row json-bar"><button id="import">导入 JSON</button><input hidden id="file" type="file" accept=".json"><button id="saveJson">导出 JSON</button><button class="primary" id="apply">应用修改</button></div>
+      <summary>策略导入 / 导出（JSON 或新版 .filter）</summary>
+      <div class="row json-bar"><button id="import">导入策略</button><input hidden id="file" type="file" accept=".json,.filter"><button id="saveJson">导出 JSON</button><button class="primary" id="apply">应用修改</button></div>
       <textarea id="json" aria-label="策略 JSON" spellcheck="false"></textarea>
     </details>
   </section>

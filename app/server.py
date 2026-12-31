@@ -1,7 +1,7 @@
 import asyncio
 import re
 import time
-from urllib.parse import quote
+from urllib.parse import quote, urljoin
 
 import httpx
 from pydantic import ValidationError
@@ -13,6 +13,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from . import pickup, profile
 from .base_health import check_result, pricing_health, probe
 from .market_fetcher import (
     RADAR_CATEGORIES, QuotaExhausted, TradeBlock, fetch_base_prices, fetch_leagues,
@@ -20,6 +21,7 @@ from .market_fetcher import (
 )
 from .models import SECTIONS, Policy, candidates, load_policy, save_policy
 from .service import (
+    DETECTED_DIR,
     FILENAME,
     compile_current,
     filename,
@@ -29,6 +31,45 @@ from .service import (
     update_local,
 )
 from .storage import BASE_ICONS, BUNDLE_ROOT, I18N, LOCAL, ROOT, TEMPLATE, read, snapshot
+
+VERSION = "1.3.3"
+RELEASE_PAGE = "https://github.com/yifuz/poe2-filter-studio/releases/"
+RELEASES = "https://api.github.com/repos/yifuz/poe2-filter-studio/releases/latest"
+TAG = re.compile(r"v[0-9]{1,9}[.][0-9]{1,9}[.][0-9]{1,9}")
+
+
+async def latest_version(client):
+    # The public redirect does not consume the shared anonymous REST API quota.
+    headers = {"User-Agent": "DropSense/" + VERSION, "Cache-Control": "no-cache"}
+    try:
+        response = await client.get(RELEASE_PAGE + "latest", headers=headers, follow_redirects=False)
+        if response.is_redirect:
+            location = urljoin(RELEASE_PAGE, response.headers.get("location", ""))
+            prefix = RELEASE_PAGE + "tag/"
+            if location.startswith(prefix) and TAG.fullmatch(location[len(prefix):]):
+                return location[len(prefix):]
+    except (httpx.HTTPError, OSError, ValueError):
+        pass
+    response = await client.get(RELEASES, headers=headers)
+    response.raise_for_status()
+    tag = response.json()["tag_name"]
+    if not isinstance(tag, str) or not TAG.fullmatch(tag):
+        raise ValueError("invalid_release")
+    return tag
+
+
+async def updates(request):
+    try:
+        async with httpx.AsyncClient(timeout=6) as client:
+            tag = await latest_version(client)
+        newer = tuple(map(int, tag[1:].split("."))) > tuple(map(int, VERSION.split(".")))
+        return JSONResponse({"tag": tag, "newer": newer})
+    except httpx.HTTPStatusError as exc:
+        limited = exc.response.status_code in (403, 429)
+        return JSONResponse({"offline": True, "limited": limited})
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, OSError):
+        return JSONResponse({"offline": True})
+
 
 STATIC = BUNDLE_ROOT / "app/static"
 probe_lock = asyncio.Lock()
@@ -59,9 +100,20 @@ def state(request):
     bases = snapshot("bases", p.league)
     settings = read(LOCAL, {})
     pool = candidates(b, p, bases)
+    folder = game_dir()
+    path = folder / filename(settings.get("filter_filename", FILENAME))
+    selected = settings.get("custom_game_dir", settings.get("game_dir", ""))
+    installed = folder.is_dir() and bool(selected or DETECTED_DIR)
     return JSONResponse(
         {
             "studio": "DropSense",
+            "version": VERSION,
+            "detected_dirs": [str(d) for d in profile.directories()],
+            "active_filter": profile.active_filter(folder) if installed else "",
+            "restored": settings.get("restored", ""),
+            "presets": {"currency": pickup.CURRENCY, "materials": pickup.MATERIAL,
+                        "jewels": pickup.JEWEL, "groups": pickup.MATERIALS},
+            "foreign_filter": installed and path.exists() and not profile.inspect_filter(path)[0],
             "policy": p.model_dump(),
             "tiers": p.thresholds(),
             "rates": m.get("rates"),
@@ -77,7 +129,7 @@ def state(request):
             "jewelry": b["jewelry"],
             "game_dir": str(game_dir()),
             "custom_dir": settings.get("custom_game_dir", settings.get("game_dir", "")),
-            "installed": game_dir().is_dir(),
+            "installed": installed,
             "has_session": bool(settings.get("POESESSID")),
             "sounds": sound_files(),
             "job": job,
@@ -108,6 +160,7 @@ def public_settings(local):
     return {
         "item_language": item_lang,
         "language": item_lang,
+        "check_updates": local.get("check_updates", True),
         "auto_write_filter": local.get("auto_write_filter", True),
         "filter_filename": local.get("filter_filename", FILENAME),
         "last_write": local.get("last_write"),
@@ -115,9 +168,20 @@ def public_settings(local):
     }
 
 
+async def import_filter(request):
+    body = await request.json()
+    if not isinstance(body, dict) or not isinstance(body.get("header"), str):
+        raise ValueError("invalid_filter")
+    _, saved = profile.decode_header(body["header"][:262144])
+    if saved is None:
+        raise ValueError("invalid_filter")
+    return JSONResponse(saved.model_dump())
+
+
 async def policy(request):
     p = Policy.model_validate(await request.json())
     save_policy(p)
+    profile.remember()
     return JSONResponse({"tiers": p.thresholds(), "write": sync()})
 
 
@@ -148,6 +212,10 @@ async def settings(request):
         if type(body["auto_write_filter"]) is not bool:
             raise ValueError("invalid_settings")
         changes["auto_write_filter"] = body["auto_write_filter"]
+    if "check_updates" in body:
+        if type(body["check_updates"]) is not bool:
+            raise ValueError("invalid_settings")
+        changes["check_updates"] = body["check_updates"]
     if "item_language" in body:
         if body["item_language"] not in ("zh-TW", "en"):
             raise ValueError("invalid_settings")
@@ -160,7 +228,10 @@ async def settings(request):
         changes.update(
             POESESSID=validate_cookie(body["POESESSID"]), base_auth_check=None, base_last_error=None
         )
+    if "auto_write_filter" in changes:
+        changes["restored"] = ""
     update_local(LOCAL, **changes)
+    profile.remember()
     if any(
         k in changes and changes[k] != old.get(k)
         for k in ("auto_write_filter", "custom_game_dir", "filter_filename")
@@ -295,6 +366,8 @@ app = Starlette(
     routes=[
         Route("/", home),
         Route("/api/state", state),
+        Route("/api/updates", updates),
+        Route("/api/import-filter", import_filter, methods=["POST"]),
         Route("/api/leagues", leagues),
         Route("/api/compile", compile_api),
         Route("/api/export", export, methods=["GET", "POST"]),

@@ -159,20 +159,22 @@ class PolicyTests(unittest.TestCase):
             auto_scale_tiers=False,
             tiers={"S": 6, "A": 3, "B": 2, "C": 1},
         )
-        self.assertEqual([x["tier"] for x in r.items_preview], ["A", None])
+        self.assertEqual([x["tier"] for x in r.items_preview], ["A", "B"])
         manual = build(
             [currency("A", 1)], auto_scale_tiers=False, tiers={"S": 100, "A": 20, "B": 4, "C": 2}
         )
-        self.assertEqual(manual.stats["hidden"], 1)
+        self.assertEqual(manual.stats["hidden"], 0)
 
 
 class CompilerTests(unittest.TestCase):
     def test_stack(self):
         self.assertEqual(stack_size(0.14, 0.01, 20), 14)
         self.assertEqual(stack_size(0.5, 0.14, 10), 4)
-        for price, maximum in ((0, 20), (0.02, 100), (0.14, 3), (None, 2)):
+        self.assertEqual(stack_size(0.5, 0.02, 100), 25)
+        for price, maximum in ((0, 20), (0.14, 3), (None, 2)):
             self.assertIsNone(stack_size(0.5, price, maximum))
-        rule = build([currency("Exalted Orb", 0.045, stack=20)]).filter_text
+        rule = build([currency("Exalted Orb", 0.045, stack=20)],
+                     currency={"overrides": {"Exalted Orb": "market"}}).filter_text
         self.assertRegex(rule, r'BaseType == "Exalted Orb"\n    StackSize >= 12')
         self.assertLess(rule.index("StackSize >= 12"), rule.index("Hide # Exalted Orb"))
         self.assertIn("崇高石.mp3", rule)
@@ -197,7 +199,8 @@ class CompilerTests(unittest.TestCase):
             pins={"show": {"Unknown": "B"}, "hide": ["Rich"]},
             bases={"pin_show": ["Heavy Belt"], "pin_hide": ["Greatsword"]},
         )
-        self.assertLess(r.filter_text.index("Hide # Rich"), r.filter_text.index("Show # C Chaos Orb"))
+        self.assertIn("Show # S Rich", r.filter_text)
+        self.assertNotIn("Hide # Rich", r.filter_text)
         self.assertIn('BaseType == "Unknown"', r.filter_text)
         self.assertIn('白底必藏\n    BaseType == "Greatsword"\n    Rarity Normal', r.filter_text)
 
@@ -233,8 +236,9 @@ class CompilerTests(unittest.TestCase):
             currency("Perfect Chaos Orb", 123),
             currency("New Orb", None),
         ]
-        r = build(rows)
-        self.assertEqual(build(rows), r)
+        options = {"currency": {"overrides": {"Chaos Orb": "market"}}}
+        r = build(rows, **options)
+        self.assertEqual(build(rows, **options), r)
         self.assertIn('BaseType == "Perfect Chaos Orb"', r.filter_text)
         self.assertIn('Hide # Chaos Orb 0.02C\n    BaseType == "Chaos Orb"', r.filter_text)
         self.assertIn("Show # ? New Orb", r.filter_text)

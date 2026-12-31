@@ -54,6 +54,7 @@ function controls(){
     el.onchange=()=>{
       if(el.type==="number"&&(!el.value||!el.reportValidity())){el.value=obj[key];return}
       obj[key]=el.type==="checkbox"?el.checked:+el.value;
+      if(el.dataset.field==="static_sections.jewels")drawPickup();
       if(el.dataset.field==="bases.min_chaos") delete p.category_overrides.bases;
       if(el.dataset.field==="auto_scale_tiers"&&!el.checked) p.tiers=autoTiers();
       drawTiers(); drawPool(); renderBases(); queue();
@@ -159,6 +160,7 @@ function metadata(){
   $("download").classList.toggle("primary",!state.installed);
   $("filename").value=state.filter_filename;
   $("autoDir").checked=state.auto_write_filter;
+  drawSettings();
   $("sessionState").textContent=state.has_session?"已设置":"未设置";
   syncStatus();renderHealth();
   $("sections").innerHTML=Object.entries(state.sections).map(([k,v])=>`<label><input type="checkbox" data-field="static_sections.${k}">${esc(v)}</label>`).join("");
@@ -179,7 +181,7 @@ function renderCompiled(result){
   const last=$("category").value;
   $("category").innerHTML=`<option value="">${tr("全部类别")}</option>`+[...new Set(rows.map(x=>x.category))].sort().map(k=>`<option value="${esc(k)}">${esc(tr(labels[k]||k))}</option>`).join("");
   $("category").value=last;
-  renderTable();renderDiff();renderBases();
+  renderTable();renderDiff();renderBases();drawPickup();
 }
 function queue(reload=false){
   revision++;
@@ -231,16 +233,16 @@ function renderTable(){
     const d=x.change_24h, name=x.name;
     const list=x.is_multi_base?`<details><summary>${tr("同底 {0} 件 · 按最高价",x.uniques.length)}</summary>${x.uniques.map(u=>`<div>${itemName(u.name)}　${fmt(u.price_chaos)} C</div>`).join("")}</details>`:"";
     const src=x.icon?.startsWith("https://web.poecdn.com/")?`<img loading="lazy" referrerpolicy="no-referrer" src="${esc(x.icon)}" alt="">`:'<div class="placeholder"></div>';
-    return `<tr><td><div class="item">${src}<div><strong>${itemName(name)}</strong><small>${x.uniques?itemName(x.base_type):esc(tr(labels[x.category]||x.category))} · ${x.stack?tr("堆叠 ≥")+x.stack:x.tier==="?"?tr("未定价保护"):x.tier||tr("隐藏")}</small>${list}</div></div></td>
+    return `<tr><td><div class="item">${src}<div><strong>${itemName(name)}</strong><small>${x.uniques?itemName(x.base_type):esc(tr(labels[x.category]||x.category))} · ${x.value_override?(x.stack?"达标显示 ≥ "+x.stack:"达标显示"):x.stack?tr("堆叠 ≥")+x.stack:x.tier==="?"?tr("未定价保护"):x.tier||tr("隐藏")}</small>${list}</div></div></td>
     <td><span class="price">${fmt(x.price_chaos)} C</span><small>${fmt(x.price_exalted)} E / ${fmt(x.price_divine)} D</small></td>
     <td class="${d>0?"up":d<0?"down":""}">${d==null?"—":(d>0?"+":"")+d+"%"}</td>
     <td>${loot(x)}</td><td><button data-play="${i}" aria-label="${tr("试听")} ${esc(name)}" title="${tr("试听")}" ${x.visible?"":"disabled"}>${icon("volume")}</button></td>
-    <td><select class="pin" data-pin="${i}" aria-label="${esc(x.base_type)} ${tr("个人规则")}">${["auto","show","hide"].map((k,n)=>`<option value="${k}" ${k===x.mode?"selected":""}>${tr(["自动","必显","必藏"][n])}</option>`).join("")}</select></td></tr>`;
+    <td><select class="pin" data-pin="${i}" aria-label="${esc(x.base_type)} ${tr("个人规则")}">${["auto","show","hide"].map((k,n)=>`<option value="${k}" ${k===x.mode?"selected":""}>${tr(["自动","必显","未达标时隐藏"][n])}</option>`).join("")}</select></td></tr>`;
   }).join("")||`<tr><td colspan="6">${tr("没有匹配的条目，请检查筛选条件或刷新市价。")}</td></tr>`;
   all("[data-play]").forEach(b=>b.onclick=()=>play(list[b.dataset.play]));
   all("[data-pin]").forEach(sel=>sel.onchange=()=>{
     const x=list[sel.dataset.pin];
-    if(x.is_multi_base&&sel.value==="hide"&&!confirm(tr("隐藏 {0} 的所有传奇，包括 {1}？",x.base_type,x.name))){renderTable();return}
+    if(x.is_multi_base&&sel.value==="hide"&&!confirm(tr("未达价值门槛时隐藏 {0} 的所有传奇，包括 {1}？",x.base_type,x.name))){renderTable();return}
     const aliases=[x.base_type,...(x.uniques||[]).map(u=>u.name)];
     for(const n of aliases)delete p.pins.show[n];
     p.pins.hide=p.pins.hide.filter(n=>!aliases.includes(n));
@@ -296,7 +298,7 @@ $("toggleLinked").onclick=()=>{hideLinked=!hideLinked;localStorage.setItem("hide
 applyListFold();
 const baseKey=x=>x.base_type+"|"+x.min_ilvl;
 const authLabels={ok_logged_in:"连接正常（已带 POESESSID），点「刷新白底」开始抓价",ok_anonymous:"连接正常（免登录直连可用），点「刷新白底」开始抓价",auth_invalid:"登录请求被拒，请检查会话或站点限制",blocked:"访问被拦截",rate_limited:"请求受限，请稍后重试",error:"请求失败，请检查网络和设置"};
-const errorLabels={...authLabels,trade_busy:"查询中或冷却中，请稍后再试",invalid_dir:"请输入有效的本机目录",invalid_filename:"文件名无效，请使用单个 .filter 文件名",invalid_cookie:"会话格式无效"};
+const errorLabels={...authLabels,invalid_filter:"未找到有效的 DropSense 策略，请选择新版过滤器或原来的 policy.json。",trade_busy:"查询中或冷却中，请稍后再试",invalid_dir:"请输入有效的本机目录",invalid_filename:"文件名无效，请使用单个 .filter 文件名",invalid_cookie:"会话格式无效"};
 function baseIcon(name, fallbackUrl){
   const url = fallbackUrl || state?.base_icons?.[name];
   if (url && (url.startsWith("https://cdn.poe2db.tw/") || url.startsWith("https://web.poecdn.com/"))) {
@@ -311,7 +313,7 @@ function itemName(name){
 }
 function syncStatus(){
   const w=state.last_write;
-  $("sync").textContent=!state.installed?tr("未设置导出目录 · 指定目录后可自动覆盖"):
+  $("sync").textContent=state.foreign_filter?"目标不是 DropSense 文件，已暂停自动覆盖":!state.installed?tr("未设置导出目录 · 指定目录后可自动覆盖"):
     !state.auto_write_filter?tr("自动覆盖已关闭"):
     !w||w.filename!==state.filter_filename?tr("等待首次写入"):
     `✓ ${tr(!w.changed?"内容未变":w.mode==="auto"?"已自动覆盖":"已手动写入")} ${w.filename} · ${new Date(w.written_at).toLocaleTimeString("zh-CN",{hour12:false})}`;
@@ -565,7 +567,7 @@ new ResizeObserver(()=>{
 $("path").onclick=()=>$("pathBox").hidden=!$("pathBox").hidden;
 action("saveDir",async()=>{
   await flush();
-  await api("settings",{custom_game_dir:$("dir").value,filter_filename:$("filename").value,auto_write_filter:$("autoDir").checked});
+  await api("settings",{custom_game_dir:$("dir").value,filter_filename:$("filename").value,auto_write_filter:$("autoDir").checked,check_updates:$("checkUpdates").checked});
   $("pathBox").hidden=true;
   await init();toast("设置已保存");
 });
@@ -576,7 +578,7 @@ all("#itemLang button").forEach(btn=>btn.onclick=async()=>{
     await flush();
     await api("settings",{item_language:next});
     itemLang=next;localStorage.setItem("item_language",itemLang);applyItemLang();
-    renderTable();renderBases();drawPool();renderDiff();renderBaseProgress();
+    renderTable();renderBases();drawPool();renderDiff();renderBaseProgress();drawPickup();
   }catch(e){toast(e.message)}
 });
 async function checkAuth(save){
@@ -603,7 +605,9 @@ async function write(manual){
   }
   if(!state.rates&&!confirm(tr("该赛季没有市价缓存，仅导出固定规则与静态规则？")))return;
   if(manual){
+    if(state.foreign_filter&&!confirm("目标文件来自其他过滤器，确定备份并覆盖 "+state.filter_filename+"？"))return;
     state.last_write=await api("export",{});
+    state.foreign_filter=false;
     syncStatus();toast(tr(state.last_write.changed?"已手动写入":"内容未变")+" "+state.last_write.path);
   }else location.href="/api/export";
 }
@@ -617,7 +621,16 @@ async function applyJSON(raw){
 action("apply",() =>applyJSON($("json").value));
 $("import").onclick=()=>$("file").click();
 $("file").onchange=async e=>{
-  try{await applyJSON(await e.target.files[0].text())}catch(err){toast(err.message)}
+  try{
+    const file=e.target.files[0];
+    if(!file)return;
+    if(file.name.toLowerCase().endsWith(".filter")){
+      const config=await api("import-filter",{header:await file.slice(0,262144).text()});
+      if(confirm("恢复 "+config.league+" 的策略？这将替换当前选项，并沿用本机自动覆盖设置。")){
+        await applyJSON(JSON.stringify(config));
+      }
+    }else await applyJSON(await file.text());
+  }catch(err){toast(err.message)}
   e.target.value="";
 };
 action("saveJson",async()=>{
@@ -642,6 +655,9 @@ async function init(force=false){
   await loadCompiled(id);
 }
 init().then(()=>{
+  if(state.check_updates)checkVersion(false);
+  if(state.restored)toast(state.restored);
+  if(state.foreign_filter||(!state.installed&&state.detected_dirs.length))$("pathBox").hidden=false;
   if(!baseRun&&state.job.status==="running"){
     baseRun={job:state.job,starting:false,cancelling:false,lastSyncedDone:0};
     renderBaseProgress();

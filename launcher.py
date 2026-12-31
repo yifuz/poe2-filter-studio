@@ -166,6 +166,9 @@ def main():
         return
 
     import uvicorn
+    from app import profile, storage
+    from app.service import filename
+    profile.initialize(storage.FRESH, profile.discover(), filename)
     from app.server import app
     from app.storage import BUNDLE_ROOT, RUNTIME_ROOT
 

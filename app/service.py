@@ -6,6 +6,7 @@ from pathlib import Path
 from threading import RLock
 
 from .filter_compiler import compile_filter
+from .profile import GAME, discover, inspect_filter
 from .models import candidates
 from .storage import LOCAL, RUNTIME_ROOT, TEMPLATE, atomic, read, save, snapshot
 
@@ -33,7 +34,8 @@ def trade_args(p, limit=None):
 
 
 FILENAME = "dropsense.filter"
-DEFAULT_DIR = Path.home() / "Documents/My Games/Path of Exile 2"
+DETECTED_DIR = discover()
+DEFAULT_DIR = DETECTED_DIR or Path.home() / GAME
 write_lock = RLock()
 
 
@@ -70,6 +72,10 @@ def sync_filter_if_enabled(policy, *, manual=False, local_path=LOCAL, root=RUNTI
         settings = read(local_path, {})
         folder = target_dir(settings)
         name = filename(settings.get("filter_filename", FILENAME))
+        if not settings.get("custom_game_dir", settings.get("game_dir")) and DETECTED_DIR is None:
+            if manual:
+                raise ValueError("invalid_dir")
+            return None
         if not manual and (not settings.get("auto_write_filter", True) or not folder.is_dir()):
             return None
         if not folder.is_dir():
@@ -77,6 +83,8 @@ def sync_filter_if_enabled(policy, *, manual=False, local_path=LOCAL, root=RUNTI
         path = folder / name
         if path.is_symlink() or (path.exists() and not path.is_file()):
             raise ValueError("unsafe_target")
+        if not manual and path.exists() and not inspect_filter(path)[0]:
+            return None
         result = compile_current(policy)
         data = result.filter_text.encode("utf8")
         changed = not path.exists() or sha256(path.read_bytes()).digest() != sha256(data).digest()

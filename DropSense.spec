@@ -13,7 +13,7 @@ assets = [(str(root / "app/static"), "app/static")]
 if icon_file.is_file():
     assets.append((str(icon_file), "assets"))
 assets += [(str(data / name), "data") for name in
-           ("template_bundle.json", "policy.default.json", "i18n_items_zh_tw.json", "base_icons.json")]
+           ("template_bundle.json", "policy.default.json", "i18n_items_zh_tw.json", "base_icons.json", "pickup_tiers.json", "NeverSink-LICENSE.txt")]
 assets += [(str(path), "data/cache") for path in markets + bases]
 assets += collect_data_files("certifi")
 assets += collect_data_files("webview")

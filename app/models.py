@@ -1,7 +1,10 @@
 import json
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import Field, model_validator
+
+from .models_base import Name, Strict
+from .pickup import ItemPolicy, JewelPolicy, MaterialPolicy
 
 from .storage import POLICY, atomic, read
 
@@ -30,17 +33,7 @@ SECTIONS = {
 Price = Annotated[float, Field(gt=0, le=1e9, allow_inf_nan=False)]
 Level = Annotated[int, Field(ge=1, le=100)]
 Rank = Annotated[int, Field(ge=1, le=5)]
-Name = Annotated[
-    str,
-    StringConstraints(
-        strip_whitespace=True, min_length=1, max_length=180, pattern=r'^[^"\\#\p{C}\p{Zl}\p{Zp}]+$'
-    ),
-]
 Tier = Literal["S", "A", "B", "C"]
-
-
-class Strict(BaseModel):
-    model_config = ConfigDict(strict=True, extra="forbid", validate_default=True)
 
 
 class Candidate(Strict):
@@ -97,6 +90,9 @@ class Policy(Strict):
     sound_volume: int = Field(default=300, ge=0, le=300)
     pins: Pins = Pins()
     bases: Bases = Bases()
+    currency: ItemPolicy = ItemPolicy()
+    materials: MaterialPolicy = MaterialPolicy()
+    jewels: JewelPolicy = JewelPolicy()
     jewelry_gamble: Jewelry = Jewelry()
     static_sections: dict[str, bool] = dict.fromkeys(SECTIONS, True)
 

@@ -150,6 +150,8 @@ class Selections(unittest.TestCase):
         self.assertEqual(len(r.selected_bases), 3)
         r = self.compile(pin_hide=["Test Base"])
         self.assertNotIn("Test Base", [x["base_type"] for x in r.selected_bases])
+        self.assertIn('Hide # 白底必藏\n    BaseType == "Test Base"', r.filter_text)
+        self.assertEqual(self.compile(min_chaos=21, pin_show=[]).selected_bases, [])
         self.assertIn("Test Base", [x["base_type"] for x in r.hot_linked_bases])
 
 

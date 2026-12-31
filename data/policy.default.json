@@ -30,6 +30,21 @@
     "pin_show": [],
     "pin_hide": []
   },
+  "currency": {
+    "preset": "balanced",
+    "overrides": {}
+  },
+  "materials": {
+    "preset": "balanced",
+    "overrides": {},
+    "groups": {}
+  },
+  "jewels": {
+    "preset": "balanced",
+    "magic": null,
+    "rare": null,
+    "protect_corrupted": true
+  },
   "jewelry_gamble": {
     "enabled": true,
     "min_ilvl": 81,
