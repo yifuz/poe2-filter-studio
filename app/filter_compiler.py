@@ -38,7 +38,26 @@ KEYS = {
 ORDER = "SABC"
 
 # Scout and saved pins can retain old labels after a game rename.
-FILTER_BASE_NAMES = {"Rune of Acrobatics": "Rune of Liberation"}
+FILTER_BASE_NAMES = {
+    "Rune of Acrobatics": "Rune of Liberation",
+    "Abyss Precursor Tablet": "Abyss Tablet",
+    "Breach Precursor Tablet": "Breach Tablet",
+    "Delirium Precursor Tablet": "Delirium Tablet",
+    "Overseer Precursor Tablet": "Overseer Tablet",
+    "Precursor Tablet": "Irradiated Tablet",
+    "Ritual Precursor Tablet": "Ritual Tablet",
+    "Armoured Cap": "Plumed Cap",
+    "Armoured Vest": "Adorned Coat",
+    "Plated Raiment": "Scholar's Raiment",
+    "Steeltoe Boots": "Studded Boots",
+    "Verisium Cuffs": "Kalguuran Cuffs",
+    "Wyrm Quarterstaff": "Aeonic Quarterstaff",
+}
+
+
+def base_aliases(name):
+    current = FILTER_BASE_NAMES.get(name, name)
+    return {current, *(old for old, new in FILTER_BASE_NAMES.items() if new == current)}
 
 
 @dataclass
@@ -68,6 +87,10 @@ def validate_filter(text):
             errors.append(f"L{num} 未知指令 {key}")
         if line.count('"') % 2 or '""' in line or re.search(r'\S"|"\S', re.sub(r'"[^"]*"', '"', line)):
             errors.append(f"L{num} 引号或间距异常")
+        if key == "BaseType" and args[:1] == ["=="]:
+            for name in re.findall(r'"([^"]+)"', line):
+                if name in FILTER_BASE_NAMES:
+                    errors.append(f"L{num} BaseType {name} -> {FILTER_BASE_NAMES[name]}")
         if key == "SetFontSize" and (
             len(args) != 1 or not args[0].isdigit() or not 1 <= int(args[0]) <= 45
         ):
@@ -100,7 +123,7 @@ def tier_for(price, tiers):
 def classify(p, row):
     price, cat = row["price_chaos"], row["category"]
     unique = cat == "uniques"
-    aliases = [row["base_type"]] + [u["name"] for u in row.get("uniques", [])]
+    aliases = base_aliases(row["base_type"]) | {u["name"] for u in row.get("uniques", [])}
     show = [p.pins.show[a] for a in aliases if a in p.pins.show]
     if show:
         return "show", min(show, key=ORDER.index), None
@@ -124,15 +147,25 @@ def classify(p, row):
 def market_rows(market, p):
     known = set()
     for item in market.get("currencies", []):
-        known.add(item["base_type"])
+        known.update(base_aliases(item["base_type"]))
         yield dict(item, is_multi_base=False)
-    for base, group in market.get("unique_bases", {}).items():
-        members = group["uniques"]
+    # Merge legacy and current bases before pricing so the first matching
+    # filter rule cannot hide a more valuable unique on the same base.
+    groups = {}
+    for raw, group in market.get("unique_bases", {}).items():
+        base = FILTER_BASE_NAMES.get(raw, raw)
+        groups.setdefault(base, []).extend(group["uniques"])
+    for base, members in groups.items():
+        prices = [u["price_chaos"] for u in members if u.get("price_chaos")]
+        known.update(base_aliases(base))
         winner = max(members, key=lambda u: u.get("price_chaos") or 0)
         known.update([base, *(u["name"] for u in members)])
         yield {
             **winner,
-            **group,
+            "uniques": members,
+            "max_price_chaos": max(prices, default=None),
+            "min_price_chaos": min(prices, default=None),
+            "is_multi_base": len(members) > 1,
             "base_type": base,
             "category": "uniques",
             "price_chaos": winner.get("price_chaos"),

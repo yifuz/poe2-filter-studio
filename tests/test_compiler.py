@@ -39,6 +39,45 @@ def build(items=(), groups=None, quotes=(), previous=None, **options):
 
 
 class FilterNameTests(unittest.TestCase):
+    def test_legacy_unique_bases(self):
+        renamed = {
+            "Abyss Precursor Tablet": "Abyss Tablet",
+            "Breach Precursor Tablet": "Breach Tablet",
+            "Delirium Precursor Tablet": "Delirium Tablet",
+            "Overseer Precursor Tablet": "Overseer Tablet",
+            "Ritual Precursor Tablet": "Ritual Tablet",
+            "Armoured Cap": "Plumed Cap",
+            "Armoured Vest": "Adorned Coat",
+            "Plated Raiment": "Scholar's Raiment",
+            "Steeltoe Boots": "Studded Boots",
+            "Verisium Cuffs": "Kalguuran Cuffs",
+            "Wyrm Quarterstaff": "Aeonic Quarterstaff",
+        }
+        groups = aggregate_uniques([
+            {"base_type": old, "name": f"Unique {i}", "price_chaos": 2}
+            for i, old in enumerate(renamed)
+        ])
+        result = build(groups=groups)
+        self.assertFalse(result.validation_warnings)
+        for old, new in renamed.items():
+            self.assertNotIn(f'"{old}"', result.filter_text)
+            self.assertIn(f'BaseType == "{new}"', result.filter_text)
+            self.assertTrue(validate_filter(f'Show\n    BaseType == "{old}"'))
+
+    def test_tablets_share_highest_price_and_legacy_pins(self):
+        groups = aggregate_uniques([
+            {"base_type": "Irradiated Tablet", "name": "Mastered Domain", "price_chaos": 0.01},
+            {"base_type": "Precursor Tablet", "name": "The Grand Project", "price_chaos": 100},
+        ])
+        result = build(groups=groups)
+        self.assertEqual(result.filter_text.count('BaseType == "Irradiated Tablet"'), 1)
+        self.assertNotIn('"Precursor Tablet"', result.filter_text)
+        row, = result.items_preview
+        self.assertEqual(row["price_chaos"], 100)
+        self.assertTrue(row["visible"] and row["is_multi_base"])
+        pinned = build(groups=groups, pins={"hide": ["Precursor Tablet"]})
+        self.assertEqual([r["mode"] for r in pinned.items_preview], ["hide"])
+
     def test_renamed_rune(self):
         old, current = "Rune of Acrobatics", "Rune of Liberation"
         for name in (old, current):
