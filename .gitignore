@@ -11,3 +11,4 @@ output/*.filter
 .build-venv/
 build/
 poe2_filter_data/
+webview_profile/

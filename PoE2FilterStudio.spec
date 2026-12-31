@@ -13,9 +13,15 @@ assets += [(str(data / name), "data") for name in
            ("template_bundle.json", "policy.default.json", "i18n_items_zh_tw.json", "base_icons.json")]
 assets += [(str(path), "data/cache") for path in markets + bases]
 assets += collect_data_files("certifi")
+assets += collect_data_files("webview")
+assets += collect_data_files("clr_loader")
+assets += collect_data_files("pythonnet")
 hidden = ["starlette", "httpx", "httpcore", "pydantic", "pydantic_core", "certifi",
-          "h11", "anyio._backends._asyncio", "anyio._core._eventloop"]
+          "h11", "anyio._backends._asyncio", "anyio._core._eventloop",
+          "webview", "webview.platforms.edgechromium", "webview.platforms.winforms",
+          "clr_loader", "pythonnet", "cffi", "bottle", "proxy_tools"]
 hidden += collect_submodules("uvicorn")
+hidden += collect_submodules("webview")
 a = Analysis([str(root / "launcher.py")], pathex=[str(root)], datas=assets, hiddenimports=hidden)
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name="PoE2FilterStudio", console=True, upx=False)
+exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name="PoE2FilterStudio", console=False, upx=False)

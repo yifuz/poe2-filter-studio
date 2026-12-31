@@ -16,7 +16,7 @@ def main():
     if not python.exists():
         venv.create(env, with_pip=True)
     for command in (
-        ["pip", "install", "--disable-pip-version-check", "-r", "requirements.txt", "pyinstaller", "tzdata"],
+        ["pip", "install", "--disable-pip-version-check", "-r", "requirements.txt", "pyinstaller", "tzdata", "pywebview"],
         ["PyInstaller", "--clean", "--noconfirm", "PoE2FilterStudio.spec"],
     ):
         subprocess.run([str(python), "-I", "-m", *command], cwd=ROOT, check=True)

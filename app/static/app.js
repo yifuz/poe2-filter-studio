@@ -151,17 +151,17 @@ function drawPool(){
 }
 function metadata(){
   const r=state.rates;
-  $("updated").textContent=r?"poe2scout · "+tr("更新于")+" "+stamp(state.updated):tr("当前赛季没有缓存，请刷新市价");
-  $("rates").textContent=r?`1C = ${fmt(1/r.exalted)}E　|　1D = ${fmt(r.divine)}C`:tr("汇率待刷新");
+  $("updated").textContent=r?"行情更新于 "+stamp(state.updated):"当前赛季尚无行情，请先刷新市价";
+  $("rates").textContent=r?`1C = ${fmt(1/r.exalted)}E · 1D = ${fmt(r.divine)}C`:"汇率待刷新";
   $("dir").value=state.custom_dir;
   $("dir").placeholder=state.game_dir;
   $("export").classList.toggle("primary",state.installed);
   $("download").classList.toggle("primary",!state.installed);
   $("filename").value=state.filter_filename;
-  $("autoDir").checked=$("auto").checked=state.auto_write_filter;
-  $("sessionState").textContent=tr(state.has_session?"已设置":"未设置");
+  $("autoDir").checked=state.auto_write_filter;
+  $("sessionState").textContent=state.has_session?"已设置":"未设置";
   syncStatus();renderHealth();
-  $("sections").innerHTML=Object.entries(state.sections).map(([k,v])=>`<label><input type="checkbox" data-field="static_sections.${k}">${esc(tr(v))}</label>`).join("");
+  $("sections").innerHTML=Object.entries(state.sections).map(([k,v])=>`<label><input type="checkbox" data-field="static_sections.${k}">${esc(v)}</label>`).join("");
   p.static_sections={...Object.fromEntries(Object.keys(state.sections).map(k=>[k,true])),...p.static_sections};
   controls();renderBases();
 }
@@ -169,7 +169,7 @@ async function loadCompiled(id){
   const result=await api("compile");
   if(id!==revision)return;
   renderCompiled(result);
-  $("saved").textContent=tr("策略已保存 · 语法通过");
+  $("saved").textContent="已保存";
 }
 function renderCompiled(result){
   compiled=result;
@@ -265,13 +265,26 @@ async function play(x){
   gain.gain.linearRampToValueAtTime(0,t+.28);
   note.connect(gain).connect(ctx.destination);note.start();note.stop(t+.3);
 }
-for(const id of ["query","category","visibility"])$(id).oninput=()=>{page=0;renderTable()};
+let hideMarket=localStorage.getItem("hide_market_table")!=="0";
+function applyMarketFold(){
+  $("marketBody").hidden=hideMarket;
+  $("toggleMarket").textContent=hideMarket?"展开列表":"收起列表";
+}
+$("toggleMarket").onclick=()=>{hideMarket=!hideMarket;localStorage.setItem("hide_market_table",hideMarket?"1":"0");applyMarketFold()};
+applyMarketFold();
+for(const id of ["query","category","visibility"])$(id).oninput=()=>{
+  page=0;
+  if(hideMarket&&($("query").value.trim()||$("category").value||$("visibility").value)){
+    hideMarket=false;localStorage.setItem("hide_market_table","0");applyMarketFold();
+  }
+  renderTable();
+};
 $("prev").onclick=()=>{page--;renderTable()};
 $("next").onclick=()=>{page++;renderTable()};
 
 let baseFilter="all", expanded=false;
-let hideSelected=localStorage.getItem("hide_selected_bases")==="1";
-let hideLinked=localStorage.getItem("hide_linked_bases")==="1";
+let hideSelected=localStorage.getItem("hide_selected_bases")!=="0";
+let hideLinked=localStorage.getItem("hide_linked_bases")!=="0";
 function applyListFold(){
   $("selectedWrap").hidden=hideSelected;
   $("toggleSelected").textContent=hideSelected?"展开列表":"收起列表";
@@ -305,19 +318,19 @@ function syncStatus(){
 }
 function renderHealth(){
   const h=state.base_pricing_health,check=h.auth_check;
-  const title=tr(({active:"白底市价有效",stale:"白底市价超过 7 天",unfetched:"尚无白底报价",auth_error:"登录或访问受阻"})[h.state]);
+  const title=({active:"白底报价有效",stale:"白底报价超过 7 天",unfetched:"尚无白底报价",auth_error:"查价连接受阻"})[h.state];
   for(const id of ["health","baseHealth"]){
-    const coverage=h.priced_count+" / "+h.total_candidates;
-    $(id).textContent=title+" · "+coverage;
+    $(id).textContent=title+" · "+h.priced_count+" / "+h.total_candidates;
     $(id).closest(".health").dataset.status=h.state;
   }
-  $("goLogin").textContent=tr(h.state==="auth_error"?"登录设置":h.state==="unfetched"?"测试连接":"刷新白底");
+  const showAction=h.state==="auth_error"||h.state==="unfetched";
+  $("goLogin").hidden=!showAction;
+  $("goLogin").textContent=h.state==="auth_error"?"登录设置":"测试连接";
   $("goLogin").onclick=()=>{
-    if(h.state==="active"||h.state==="stale")return startBaseRefresh();
     goBases("all");$("login").open=true;$("login").scrollIntoView({block:"center"});
     if(h.state==="unfetched")$("testSession").click();
   };
-  if(["unfetched","auth_error"].includes(h.state))$("login").open=true;
+  if(h.state==="auth_error")$("login").open=true;
   if(!$("testSession").disabled)
     $("authResult").textContent=check?[tr(authLabels[check.status]),check.http_status,stamp(check.checked_at)].filter(Boolean).join(" · "):"";
 }
@@ -402,9 +415,14 @@ $("addBase").onsubmit=async e=>{
 };
 function renderDiff(){
   const d=compiled.diff_summary;
-  $("diffTitle").textContent=d.has_previous?tr("与上一份行情对比 · 使用当前策略"):tr("首次行情 · 尚无历史对照");
-  $("diff").innerHTML=Object.entries({newly_shown:"新增显示",upgraded:"升档",newly_hidden:"新增隐藏",downgraded:"降档",protected:"无价 / 同底保护"}).map(([k,v])=>
-    `<details class="panel"><summary>${tr(v)} · ${d[k].length}</summary>${d[k].map(n=>`<p>${itemName(n)}</p>`).join("")}</details>`).join("");
+  $("diffTitle").textContent=d.has_previous?"与上一份行情对比":"首次行情 · 尚无历史对照";
+  const defs=[["newly_shown","新增显示"],["upgraded","升档"],["newly_hidden","新增隐藏"],["downgraded","降档"],["protected","无价 / 同底保护"]];
+  const nonEmpty=defs.filter(([k])=>d[k].length>0);
+  const zeroLabels=defs.filter(([k])=>d[k].length===0).map(([,v])=>v);
+  $("diffSummary").textContent=zeroLabels.length?`${zeroLabels.join(" / ")} 均无变动`:"";
+  $("diff").innerHTML=nonEmpty.map(([k,v])=>
+    `<details><summary>${v} · ${d[k].length}</summary>${d[k].map(n=>`<p>${itemName(n)}</p>`).join("")}</details>`).join("")
+    ||`<p class="hint">当前策略下暂无条目变动。</p>`;
 }
 all("[data-tab]").forEach(b=>b.onclick=()=>all("[data-tab]").forEach(t=>{
   $(t.dataset.tab).hidden=t!==b;t.classList.toggle("active",t===b);
@@ -548,13 +566,9 @@ $("path").onclick=()=>$("pathBox").hidden=!$("pathBox").hidden;
 action("saveDir",async()=>{
   await flush();
   await api("settings",{custom_game_dir:$("dir").value,filter_filename:$("filename").value,auto_write_filter:$("autoDir").checked});
-  await init();toast(tr("设置已保存"));
+  $("pathBox").hidden=true;
+  await init();toast("设置已保存");
 });
-$("auto").onchange=async()=>{
-  try{
-    await flush();await api("settings",{auto_write_filter:$("auto").checked});await init();
-  }catch(e){$("auto").checked=state.auto_write_filter;toast(e.message)}
-};
 all("#itemLang button").forEach(btn=>btn.onclick=async()=>{
   const next=btn.dataset.itemLang;
   if(next===itemLang)return;
