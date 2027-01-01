@@ -17,8 +17,7 @@
     <select id="league" aria-label="赛季"></select>
     <span id="rates">读取汇率…</span>
     <div class="row segment" id="itemLang" title="游戏物品名称语言（界面固定简体中文）"><button data-item-lang="zh-TW">繁中</button><button data-item-lang="en">EN</button></div>
-    <button id="refresh" class="ghost"><i data-icon="refresh"></i>刷新市价</button>
-    <button id="trade" class="ghost">刷新白底</button>
+    <button id="refresh" title="更新市价和 POE2WAY 白底行情，白底缓存 24 小时" class="ghost"><i data-icon="refresh"></i>刷新市价</button>
     <button class="primary" id="export">立即覆盖写入</button>
     <button id="download" class="icon-btn" title="下载 .filter 文件" aria-label="下载 .filter"><i data-icon="download"></i></button>
     <button id="path" class="icon-btn" title="输出目录与自动覆盖设置" aria-label="输出目录与自动覆盖设置"><i data-icon="folder"></i></button>
@@ -65,7 +64,12 @@
         <label class="num-field">≥ <input data-field="bases.min_chaos" type="number" min=".001" step="any"> C</label>
         <input class="switch" data-field="bases.enabled" type="checkbox" aria-label="白底筛选">
       </div>
-      <div class="health row"><span id="health"></span><button id="goLogin" class="link-btn"></button></div>
+      <div class="row segment" id="percentiles" aria-label="白底估价分位">
+        <button data-percentile="p10" title="低价挂牌参考，不保证成交">快速出手 P10</button>
+        <button data-percentile="p25">均衡 P25</button>
+        <button data-percentile="p50">中位价 P50</button>
+      </div>
+      <div class="health row"><span id="health"></span></div>
       <div class="row card-foot">
         <p id="breakdown" class="hint"></p>
         <button id="toggleSelected" class="link-btn">展开列表</button>
@@ -153,9 +157,11 @@
           <h2>白底市价列表</h2>
           <p class="hint" id="checked"></p>
         </div>
-        <button id="refreshBases" class="primary">更新白底价格</button>
+        <div class="row"><input type="search" id="baseSearch" placeholder="搜索底材 · 繁中 / EN" aria-label="搜索底材">
+          <button id="refreshBases" class="primary" title="单独更新 POE2WAY，3 分钟内复用缓存">更新白底行情</button></div>
       </div>
       <div class="row base-progress" id="baseJob" hidden><progress id="baseBar" aria-labelledby="baseProgress"></progress><span id="baseProgress" role="status"></span><button id="baseCancel">取消</button></div>
+      <p class="hint">POE2WAY 普通无孔样本 · 分位价单位 E，按汇率折算为 C。仅高可信度参与联动。中档采用 P10，低档按 P10 的 80% 估价，极低档按 50% 估价。无效报价仅供查看。官方即时购买单件查价可供对照。</p>
       <div class="base-extras">
         <details id="addBaseBox">
           <summary>手动添加自定义白底</summary>
@@ -167,9 +173,9 @@
           </form>
         </details>
         <details id="login">
-          <summary>查价连接与登录设置（可选）</summary>
+          <summary>官方单件查价与登录设置（可选）</summary>
           <div class="health" id="baseHealth"></div>
-          <p class="hint">一般可免登录直连；仅当官方限流或拒绝访问时才需填写 POESESSID（仅存本机，留空保存可清除）。</p>
+          <p class="hint">批量行情无需登录。官方限流时请等待。POESESSID 仅用于官方单件查询和测试，明文保存在本机，留空保存可清除。</p>
           <div class="row"><input type="password" id="session" aria-label="POESESSID" placeholder="可选：粘贴 POESESSID" autocomplete="off"><span id="sessionState" class="hint"></span><button id="saveSession">保存并验证登录</button><button id="testSession">测试连接</button></div>
           <p role="status" id="authResult"></p>
           <details id="sessionGuide">
@@ -180,13 +186,14 @@
               <li>展开 Cookies，选中 https://www.pathofexile.com，复制 POESESSID 的 Value（值）。</li>
               <li>粘贴到上方输入框，点击「保存并验证登录」。</li>
             </ol>
-            <p class="hint">如果「测试连接」显示免登录直连可用，可直接刷新白底。</p>
+            <p class="hint">如果「测试连接」显示免登录直连可用，可直接查询单件。</p>
           </details>
         </details>
       </div>
     </div>
     <div class="row" id="baseFilters"></div>
     <div id="groups"></div>
+    <button id="moreBases" hidden>显示更多</button>
   </section>
   <section id="advanced" hidden>
     <div class="panel">

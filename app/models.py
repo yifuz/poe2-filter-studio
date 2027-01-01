@@ -43,6 +43,7 @@ class Candidate(Strict):
 
 
 class Bases(Strict):
+    percentile: Literal["p10", "p25", "p50"] = "p10"
     enabled: bool = True
     min_chaos: Price = 5
     auto_link_hot_bases: bool = True
@@ -125,8 +126,19 @@ def candidates(bundle, policy, cache=None):
     pool = {
         (name, int(level)): "" for level, names in bundle["base_candidates"].items() for name in names
     }
+    if cache and cache.get("mode") == "way":
+        # A template floor inside a quoted range is already covered by that range.
+        for row in cache["items"]:
+            if row.get("method") == "way":
+                for level in range(row["min_ilvl"] + 1, row["max_ilvl"] + 1):
+                    pool.pop((row["base_type"], level), None)
+    # Heavy Belt prices differ materially between endgame item levels.
+    for level in (81, 82):
+        pool.setdefault(("Heavy Belt", level), "")
     for row in (cache or {}).get("items", []):
-        if row.get("radar") and row.get("min_ilvl") in (81, 82):
+        if cache.get("mode") == "way" or "max_ilvl" in row:
+            pool.setdefault((row["base_type"], row["min_ilvl"]), "")
+        elif row.get("radar") and row.get("min_ilvl") in (81, 82):
             candidate = Candidate.model_validate({k: row[k] for k in ("base_type", "min_ilvl")})
             pool.setdefault((candidate.base_type, candidate.min_ilvl), "")
     pool.update({(c.base_type, c.min_ilvl): c.note for c in policy.bases.custom_candidates})

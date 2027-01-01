@@ -16,7 +16,7 @@ from starlette.staticfiles import StaticFiles
 from . import pickup, profile
 from .base_health import check_result, pricing_health, probe
 from .market_fetcher import (
-    RADAR_CATEGORIES, QuotaExhausted, TradeBlock, fetch_base_prices, fetch_leagues,
+    QUICK_LIMIT, RADAR_CATEGORIES, QuotaExhausted, TradeBlock, fetch_base_prices, fetch_leagues,
     fetch_market, now, VERIFY_LIMIT, search_limiter,
 )
 from .models import SECTIONS, Policy, candidates, load_policy, save_policy
@@ -32,7 +32,9 @@ from .service import (
 )
 from .storage import BASE_ICONS, BUNDLE_ROOT, I18N, LOCAL, ROOT, TEMPLATE, read, snapshot
 
-VERSION = "1.3.3"
+from .way import BANDS, base_snapshot, refresh_way
+
+VERSION = "1.4.1"
 RELEASE_PAGE = "https://github.com/yifuz/poe2-filter-studio/releases/"
 RELEASES = "https://api.github.com/repos/yifuz/poe2-filter-studio/releases/latest"
 TAG = re.compile(r"v[0-9]{1,9}[.][0-9]{1,9}[.][0-9]{1,9}")
@@ -97,7 +99,7 @@ async def home(request):
 def state(request):
     p, b = load_policy(), read(TEMPLATE)
     m = snapshot("market", p.league)
-    bases = snapshot("bases", p.league)
+    bases = base_snapshot(p, m)
     settings = read(LOCAL, {})
     pool = candidates(b, p, bases)
     folder = game_dir()
@@ -298,8 +300,27 @@ async def refresh(request):
     if market_lock.locked():
         return JSONResponse({"error": "市价正在刷新"}, status_code=409)
     async with market_lock:
-        m = await fetch_market(load_policy().league)
-        return JSONResponse({"coverage": m["coverage"], "write": sync()})
+        league = load_policy().league
+        m, result = await asyncio.gather(fetch_market(league), refresh_way(league), return_exceptions=True)
+        if isinstance(result, BaseException):
+            raise result
+        if isinstance(m, BaseException):
+            if result != "updated":
+                raise m
+            return JSONResponse({"market_failed": True, "way": result, "write": sync()})
+        return JSONResponse({"coverage": m["coverage"], "way": result, "write": sync()})
+
+
+async def way_prices(request):
+    if market_lock.locked():
+        return JSONResponse({"error": "trade_busy"}, status_code=409)
+    async with market_lock:
+        body = await request.json() if await request.body() else {}
+        if not isinstance(body, dict):
+            raise ValueError("Invalid refresh options")
+        league = load_policy().league
+        result = await refresh_way(league, force=body.get("force") is True)
+        return JSONResponse({"way": result, "write": sync() if result == "updated" else None})
 
 
 def progress(done, total, current, **details):
@@ -316,7 +337,7 @@ async def run_bases(args, event, mode="smart", policy=None):
             await fetch_base_prices(*args, progress_cb=progress, cancel=event, mode=mode,
                                     policy=policy, on_phase1_done=on_phase1_done)
         except asyncio.CancelledError:
-            job.update(status="cancelled", write=sync() if job.get("phase1_done") else None)
+            job.update(status="cancelled", write=sync() if job.get("phase1_done") or job.get("verified") else None)
             return
         if job.get("done", 0) > job.get("skipped", 0):
             update_local(LOCAL, base_auth_check=check_result(200, args[3], True), base_last_error=None)
@@ -325,13 +346,15 @@ async def run_bases(args, event, mode="smart", policy=None):
         check = check_result(exc.code, args[3], challenge=True)
         update_local(LOCAL, base_auth_check=check, base_last_error=check["status"])
         job.update(status="error", error="long_quota" if isinstance(exc, QuotaExhausted) else check["status"])
+        if exc.code == 429 and job.get("verified"):
+            job["write"] = sync()
     except (httpx.HTTPError, ValueError, OSError, KeyError, TypeError, AttributeError):
         update_local(LOCAL, base_last_error="error")
         job.update(status="error", error="error")
     finally:
         job.update(rate_wait_seconds=0, eta_seconds=0, current="")
         p = load_policy()
-        cache = snapshot("bases", p.league)
+        cache = base_snapshot(p)
         job["base_pricing_health"] = pricing_health(
             cache, candidates(read(TEMPLATE), p, cache), read(LOCAL, {})
         )
@@ -340,19 +363,34 @@ async def run_bases(args, event, mode="smart", policy=None):
 async def bases(request):
     global task, cancel
     body = await request.json() if await request.body() else {}
+    if isinstance(body, dict) and "mode" not in body:
+        return await way_prices(request)
     if (task and not task.done()) or probe_lock.locked() or time.monotonic() < next_probe:
         return JSONResponse({"error": "trade_busy"}, status_code=409)
-    if not isinstance(body, dict) or body.get("mode", "smart") != "smart":
+    if not isinstance(body, dict) or body.get("mode", "smart") not in ("smart", "quick", "full", "single"):
         return JSONResponse({"error": "invalid_mode"}, status_code=400)
     p = load_policy()
-    args = trade_args(p)
-    total = len(RADAR_CATEGORIES) + VERIFY_LIMIT
+    mode = body["mode"]
+    args = trade_args(p) if mode == "single" else trade_args(p, legacy=True)
+    if mode == "single":
+        pool = [c for c in args[1] if c["base_type"] == body.get("base_type")
+                and c["min_ilvl"] == body.get("min_ilvl")]
+        if not pool:
+            return JSONResponse({"error": "invalid_candidate"}, status_code=400)
+        level = pool[0]["min_ilvl"]
+        pool = [dict(pool[0], max_ilvl=next(hi for lo, hi in BANDS.values() if lo <= level <= hi))]
+        args = (args[0], pool, *args[2:])
+        mode = "full"
+    total = len(RADAR_CATEGORIES) + VERIFY_LIMIT if mode == "smart" else len(args[1])
+    if mode == "quick":
+        total = min(QUICK_LIMIT, total)
     job.clear()
-    job.update(status="running", league=args[0], mode="smart", phase="radar_scan", phase1_done=False,
+    job.update(status="running", league=args[0], mode=mode,
+               phase={"smart": "radar_scan", "quick": "quick"}.get(mode, "fetching"), phase1_done=False,
                done=0, total=total, skipped=0, verified=0, current="", started_at=now(),
                eta_seconds=round(search_limiter.estimate(total)), rate_wait_seconds=0)
     cancel = asyncio.Event()
-    task = asyncio.create_task(run_bases(args, cancel, policy=p))
+    task = asyncio.create_task(run_bases(args, cancel, mode=mode, policy=p))
     return JSONResponse(job, status_code=202)
 
 
@@ -376,6 +414,7 @@ app = Starlette(
         Route("/api/bases/test-auth", test_auth, methods=["POST"]),
         Route("/api/market/refresh", refresh, methods=["POST"]),
         Route("/api/fetch-market", refresh, methods=["POST"]),
+        Route("/api/way", way_prices, methods=["POST"]),
         Route("/api/fetch-bases", bases, methods=["POST"]),
         Route("/api/jobs/bases", status),
         Route("/api/jobs/bases/cancel", status, methods=["POST"]),

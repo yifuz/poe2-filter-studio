@@ -20,6 +20,7 @@
     "hide": []
   },
   "bases": {
+    "percentile": "p10",
     "enabled": true,
     "min_chaos": 5.0,
     "auto_link_hot_bases": true,

@@ -180,7 +180,8 @@ class QuotaExhausted(TradeBlock):
 
 SEARCH_RULES = "5:10:60,15:60:300,30:300:1800,300:21600:3600"
 FETCH_RULES = "12:4:10,16:12:300,50:300:300,1000:21600:1800"
-MODES = ("smart", "incremental", "full")
+MODES = ("smart", "incremental", "full", "quick")
+QUICK_LIMIT = 10
 RADAR_CATEGORIES = ("weapon", "armour", "accessory.ring", "accessory.amulet", "accessory.belt")
 VERIFY_LIMIT = 22
 
@@ -288,17 +289,42 @@ search_limiter = SlidingWindowLimiter(SEARCH_RULES)
 fetch_limiter = SlidingWindowLimiter(FETCH_RULES)
 
 
+QUOTE_METHOD = "securable-v1"
+QUOTE_TTL = 24 * 3600
+
+
+def trade_rates(market):
+    # Trade2 currency ids match Scout ApiId, not translated display names.
+    rates = {r["api_id"]: r["price_chaos"] for r in market.get("currencies", [])
+             if r.get("api_id") and positive(r.get("price_chaos"))}
+    rates.update({k: v for k, v in market.get("rates", {}).items() if positive(v)})
+    return rates
+
+
+def estimate_listings(rows, rates):
+    sellers = {}
+    excluded = 0
+    for index, row in enumerate(rows[:10]):
+        if not row or row.get("gone"):
+            continue
+        listing = row.get("listing") or {}
+        price = listing.get("price") or {}
+        currency, amount = price.get("currency"), price.get("amount")
+        factor = rates.get(currency)
+        if not positive(factor) or not positive(amount):
+            excluded += 1
+            continue
+        seller = ((listing.get("account") or {}).get("name") or "").strip().casefold() or index
+        value = amount * factor
+        if seller not in sellers or value < sellers[seller]["chaos"]:
+            sellers[seller] = dict(currency=currency, amount=amount, chaos=value)
+    samples = sorted(sellers.values(), key=lambda x: x["chaos"])
+    estimate = statistics.median(x["chaos"] for x in samples[:3]) if samples else None
+    return dict(price_chaos=estimate, samples=samples, excluded=excluded)
+
+
 def listing_price(rows, rates):
-    prices = []
-    for row in rows[:10]:
-        price = (row or {}).get("listing", {}).get("price") or {}
-        factor = rates.get(price.get("currency"))
-        if positive(factor) and positive(price.get("amount")):
-            prices.append(price["amount"] * factor)
-    prices.sort()
-    if len(prices) >= 5:
-        prices = prices[2:]
-    return statistics.median(prices) if prices else None
+    return estimate_listings(rows, rates)["price_chaos"]
 
 
 def trade_query(name, level):
@@ -308,7 +334,7 @@ def trade_query(name, level):
         "misc_filters": {"filters": {"corrupted": {"option": "false"}}},
     }
     body = {
-        "query": {"status": {"option": "online"}, "type": name, "filters": filters},
+        "query": {"status": {"option": "securable"}, "type": name, "filters": filters},
         "sort": {"price": "asc"},
     }
     return body
@@ -355,11 +381,24 @@ def radar_targets(discovered, policy, budget):
 
 
 def fresh(row):
+    if row.get("method") != QUOTE_METHOD:
+        return False
     try:
         age = datetime.now(UTC) - datetime.fromisoformat(row["checked_at"]).astimezone(UTC)
-        return 0 <= age.total_seconds() < 7 * 86400
+        return 0 <= age.total_seconds() < QUOTE_TTL
     except (KeyError, TypeError, ValueError):
         return False
+
+
+def usable_bases(cache):
+    # Keep radar candidates and their icons, but never compile an old quote.
+    items = []
+    for row in cache.get("items", []):
+        if fresh(row):
+            items.append(row)
+        else:
+            items.append(dict(row, price_chaos=None, expired=True))
+    return dict(cache, items=items)
 
 
 class BaseRefresh:
@@ -378,6 +417,7 @@ class BaseRefresh:
         )
         self.cache = snapshot("bases", league) or {"league": league, "items": []}
         self.items = {(i["base_type"], i["min_ilvl"]): i for i in self.cache["items"]}
+        self.upper = {}
         self.discovered = defaultdict(list)
         self.indexed_sort = True
         self.seen = set()
@@ -457,8 +497,8 @@ class BaseRefresh:
             if level not in (81, 78):
                 continue
             chain.remove(pair)
-            self.items[pair] = dict(base_type=name, min_ilvl=level, checked_at=now(),
-                                    pruned_from=82, price_chaos=price,
+            self.items[pair] = dict(base_type=name, min_ilvl=level, checked_at=row["checked_at"], method=QUOTE_METHOD,
+                                    pruned_from=82, price_chaos=None,
                                     radar=self.items.get(pair, {}).get("radar", False))
             self.done += 1
             self.skipped += 1
@@ -467,15 +507,18 @@ class BaseRefresh:
         self.cache.update(items=list(self.items.values()))
         save(cache_path("bases", self.league), self.cache)
 
-    def record(self, chain, rows):
+    def record(self, chain, rows, query):
         pair = chain.popleft()
         name, level = pair
         row = dict(base_type=name, min_ilvl=level, listings=len(rows),
-                   price_chaos=listing_price(rows, self.rates), checked_at=now())
+                   method=QUOTE_METHOD, checked_at=now(), query_id=query,
+                   **estimate_listings(rows, self.rates))
         icon_url = next(
             (r.get("item", {}).get("icon") for r in rows if isinstance(r, dict) and r.get("item", {}).get("icon")),
             self.items.get(pair, {}).get("icon"),
         )
+        if pair in self.upper:
+            row["max_ilvl"] = self.upper[pair]
         if icon_url:
             row["icon"] = icon_url
         if pair in self.discovered or self.items.get(pair, {}).get("radar"):
@@ -489,7 +532,11 @@ class BaseRefresh:
     async def search(self, name, level, scan):
         path = "/search/" + quote(self.league, safe="")
         if not scan:
-            return await self.request("search", path, json=trade_query(name, level))
+            body = trade_query(name, level)
+            upper = self.upper.get((name, level))
+            if upper:
+                body["query"]["filters"]["req_filters"]["filters"]["ilvl"]["max"] = upper
+            return await self.request("search", path, json=body)
         hot = self.policy.bases.hot_base_min_chaos if self.policy else 10
         body = radar_query(name, self.threshold, hot)
         if self.indexed_sort:
@@ -518,7 +565,7 @@ class BaseRefresh:
                 self.current = name if scan else f"{name} · i{level}"
                 self.report()
                 data = await self.search(name, level, scan)
-                ids = data["result"][:30 if scan else 8]
+                ids = data["result"][:30 if scan else 10]
                 pending.put_nowait((chain, data["id"], ids))
             pending.put_nowait(None)
 
@@ -535,7 +582,7 @@ class BaseRefresh:
                     chain.popleft()
                     self.discover(rows)
                 else:
-                    self.record(chain, rows)
+                    self.record(chain, rows, query)
                     self.verified += 1
                 self.done += 1
                 self.report()
@@ -574,19 +621,47 @@ class BaseRefresh:
             self.save()
         return [chain for chain in groups.values() if chain]
 
+    def quick_targets(self, pairs):
+        # Old prices only determine query order. Never expose them as current estimates.
+        preferred = set(priority_targets(self.policy))
+        preferred.update({("Heavy Belt", 81), ("Heavy Belt", 82)})
+
+        def rank(pair):
+            row = self.items.get(pair, {})
+            price = row.get("price_chaos") or 0
+            return (pair not in preferred, -price, -pair[1], pair[0])
+
+        pending = [pair for pair in pairs if not fresh(self.items.get(pair, {}))]
+        return sorted(pending, key=rank)[:QUICK_LIMIT]
+
     async def run(self, client, candidates, limit, on_phase1_done):
         self.client = client
+        self.upper = {(c["base_type"], c["min_ilvl"]): c["max_ilvl"]
+                      for c in candidates if "max_ilvl" in c}
         pairs = list(dict.fromkeys((c["base_type"], c["min_ilvl"]) for c in candidates))
+        if self.mode == "quick":
+            self.phase = "quick"
+            targets = self.quick_targets(pairs)[:limit]
+            self.total = len(targets)
+            self.report()
+            await self.pipeline([deque([pair]) for pair in targets])
+            return self.cache
+
         verified = set()
         if self.mode == "smart":
             self.phase = "radar_scan"
             self.total = len(RADAR_CATEGORIES) + VERIFY_LIMIT
             await self.pipeline([deque([(cat, 81)]) for cat in RADAR_CATEGORIES], scan=True)
             targets = radar_targets(self.discovered, self.policy, self.total - self.sent)
+            # Prioritize both Heavy Belt levels when present, within the same quota.
+            belts = [pair for pair in pairs if pair[0] == "Heavy Belt" and pair[1] in (81, 82)]
+            targets = list(dict.fromkeys(targets[:2] + belts + targets[2:]))[:self.total - self.sent]
+            checked_count = len(targets)
+            targets = [pair for pair in targets if not fresh(self.items.get(pair, {}))]
             self.phase = "verify"
             self.total = self.done + len(targets)
             await self.pipeline([deque([pair]) for pair in targets])
-            self.cache["radar_checked"] = len(targets)
+            self.cache["radar_checked"] = checked_count
             self.save()
             if on_phase1_done:
                 result = on_phase1_done()

@@ -87,20 +87,28 @@ def pricing_health(cache, candidates, settings):
             0,
             (datetime.now(UTC) - datetime.fromisoformat(updated).astimezone(UTC)).total_seconds() / 86400,
         )
+    expired = sum(bool(r.get("expired")) for r in cache.get("items", [])
+                  if (r["base_type"], r["min_ilvl"]) in active)
     state = (
         "auth_error"
         if error
+        else "stale" if expired
         else "unfetched"
         if not priced and not cache.get("radar_checked")
         else "stale"
-        if age is None or age > 7
+        if age is None or age >= 1
         else "active"
     )
+    if cache.get("mode") == "way":
+        state = "stale" if cache.get("stale") or cache.get("missing_rate") else "active"
     return {
+        "equipment_count": cache.get("equipment_count"),
+        "missing_rate": cache.get("missing_rate", False),
         "state": state,
         "mode": cache.get("mode"),
         "radar_checked": cache.get("radar_checked", 0),
         "priced_count": len(priced),
+        "expired_count": expired,
         "total_candidates": len(active),
         "updated_at": updated,
         "age_days": round(age, 3) if age is not None else None,

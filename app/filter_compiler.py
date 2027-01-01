@@ -242,6 +242,11 @@ class Builder:
         style = self.b["themes"][table.get(cat, table["currency"])[tier]].copy()
         # Keep original sizes in the source theme table only.
         style["actions"] = ["SetFontSize 45" if a == "SetFontSize 70" else a for a in style["actions"]]
+        if cat == "bases" and tier in ("B", "C"):
+            style["actions"] = ["SetTextColor 215 230 240", "SetBackgroundColor 25 32 40 220",
+                                "SetBorderColor 120 174 210", "SetFontSize 38", "DisableDropSound"]
+            if tier == "B":
+                style["actions"].extend(["MinimapIcon 2 Blue Circle", "PlayEffect Blue Temp"])
         if name in self.b["named_sounds"]:
             style["sound"] = self.b["named_sounds"][name]
             style["builtin"] = self.b["themes"][self.b["individual"][name]]["builtin"]
@@ -367,19 +372,33 @@ class Builder:
         )
         selected = self.selected
         linked = []
+        # Exceptional sockets and quality have dedicated protection before ordinary prices.
+        if p.static_sections.get("exceptional", True):
+            for rule in self.b["static_sections"].get("exceptional", []):
+                self.inherit(rule)
         for row in ranked:
             name, level, price = row["base_type"], row["min_ilvl"], row["price_chaos"]
             if row.get("pruned_from") or not price or price <= 0 or (name, level) not in active:
                 continue
             cond = [exact(name), f"ItemLevel >= {level}", "Corrupted False"]
             quote = {"base_type": name, "min_ilvl": level, "price_chaos": price}
-            hot = b.auto_link_hot_bases and price >= b.hot_base_min_chaos
+            upper = row.get("max_ilvl")
+            if upper:
+                quote["max_ilvl"] = upper
+                if level == upper:
+                    cond[1] = f"ItemLevel = {level}"
+                elif upper < 100:
+                    cond.insert(2, f"ItemLevel <= {upper}")
+                cond.append("Quality <= 20")
+            reliable = row.get("confidence", "high") == "high"
+            hot = reliable and b.auto_link_hot_bases and price >= b.hot_base_min_chaos
             if b.enabled and price >= limit and name not in b.pin_show and name not in b.pin_hide:
+                tier = tier_for(price, p.thresholds()) if reliable else "C"
                 selected.append(dict(**quote, source="price", hot_linked=hot, note=active[name, level]))
                 self.add(
                     f"Show # 白底 {price:.6g}C",
                     [*cond, "Rarity Normal"],
-                    self.style("bases", tier_for(price, p.thresholds())),
+                    self.style("bases", tier), audible=tier in ("S", "A"),
                 )
             if hot:
                 linked.append(quote)
@@ -394,7 +413,7 @@ class Builder:
                         j.rare_min_tier,
                     )
         for section, rules in self.b["static_sections"].items():
-            if p.static_sections.get(section, True):
+            if section != "exceptional" and p.static_sections.get(section, True):
                 if section == "jewels":
                     self.jewel_rules()
                 for rule in rules:

@@ -13,3 +13,4 @@ build/
 dropsense_data/
 poe2_filter_data/
 webview_profile/
+data/cache/way_*.json

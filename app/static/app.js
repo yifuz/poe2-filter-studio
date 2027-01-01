@@ -284,7 +284,14 @@ for(const id of ["query","category","visibility"])$(id).oninput=()=>{
 $("prev").onclick=()=>{page--;renderTable()};
 $("next").onclick=()=>{page++;renderTable()};
 
-let baseFilter="all", expanded=false;
+let baseFilter="all", expanded=false, baseLimit=72;
+function bandLabel(x){
+  if(x.source==="pin")return "全部";
+  const lo=x.min_ilvl,hi=x.max_ilvl;
+  return !hi||hi===100?"≥ "+lo:hi===lo?String(lo):lo+"–"+hi;
+}
+$("baseSearch").oninput=()=>{baseLimit=72;renderBases()};
+$("moreBases").onclick=()=>{baseLimit+=72;renderBases()};
 let hideSelected=localStorage.getItem("hide_selected_bases")!=="0";
 let hideLinked=localStorage.getItem("hide_linked_bases")!=="0";
 function applyListFold(){
@@ -297,7 +304,7 @@ $("toggleSelected").onclick=()=>{hideSelected=!hideSelected;localStorage.setItem
 $("toggleLinked").onclick=()=>{hideLinked=!hideLinked;localStorage.setItem("hide_linked_bases",hideLinked?"1":"0");applyListFold()};
 applyListFold();
 const baseKey=x=>x.base_type+"|"+x.min_ilvl;
-const authLabels={ok_logged_in:"连接正常（已带 POESESSID），点「刷新白底」开始抓价",ok_anonymous:"连接正常（免登录直连可用），点「刷新白底」开始抓价",auth_invalid:"登录请求被拒，请检查会话或站点限制",blocked:"访问被拦截",rate_limited:"请求受限，请稍后重试",error:"请求失败，请检查网络和设置"};
+const authLabels={ok_logged_in:"连接正常（已带 POESESSID），可单件查价",ok_anonymous:"连接正常（免登录直连可用），可单件查价",auth_invalid:"登录请求被拒，请检查会话或站点限制",blocked:"访问被拦截",rate_limited:"请求受限，请稍后重试",error:"请求失败，请检查网络和设置"};
 const errorLabels={...authLabels,invalid_filter:"未找到有效的 DropSense 策略，请选择新版过滤器或原来的 policy.json。",trade_busy:"查询中或冷却中，请稍后再试",invalid_dir:"请输入有效的本机目录",invalid_filename:"文件名无效，请使用单个 .filter 文件名",invalid_cookie:"会话格式无效"};
 function baseIcon(name, fallbackUrl){
   const url = fallbackUrl || state?.base_icons?.[name];
@@ -320,19 +327,19 @@ function syncStatus(){
 }
 function renderHealth(){
   const h=state.base_pricing_health,check=h.auth_check;
-  const title=({active:"白底报价有效",stale:"白底报价超过 7 天",unfetched:"尚无白底报价",auth_error:"查价连接受阻"})[h.state];
-  for(const id of ["health","baseHealth"]){
-    $(id).textContent=title+" · "+h.priced_count+" / "+h.total_candidates;
-    $(id).closest(".health").dataset.status=h.state;
-  }
-  const showAction=h.state==="auth_error"||h.state==="unfetched";
-  $("goLogin").hidden=!showAction;
-  $("goLogin").textContent=h.state==="auth_error"?"登录设置":"测试连接";
-  $("goLogin").onclick=()=>{
-    goBases("all");$("login").open=true;$("login").scrollIntoView({block:"center"});
-    if(h.state==="unfetched")$("testSession").click();
-  };
-  if(h.state==="auth_error")$("login").open=true;
+  const bulk=h.mode==="way";
+  $("health").textContent=bulk?`POE2WAY · ${h.equipment_count} 种装备 · ${h.missing_rate?"缺少汇率":h.state==="stale"?"缓存已过期":h.priced_count+" 档有效报价"}`:"待获取 POE2WAY 行情 · 点击刷新市价";
+  $("health").closest(".health").dataset.status=bulk?h.state:"unfetched";
+  $("baseHealth").textContent=check?tr(authLabels[check.status]):"单件查询尚未测试";
+  all("[data-percentile]").forEach(btn=>{
+    const active=p.bases.percentile===btn.dataset.percentile;
+    btn.classList.toggle("active",active);
+    btn.setAttribute("aria-pressed",String(active));
+    btn.onclick=()=>{
+      p.bases.percentile=btn.dataset.percentile;
+      renderHealth();queue(true);
+    };
+  });
   if(!$("testSession").disabled)
     $("authResult").textContent=check?[tr(authLabels[check.status]),check.http_status,stamp(check.checked_at)].filter(Boolean).join(" · "):"";
 }
@@ -345,7 +352,7 @@ function renderPills(){
   function chips(list,canRemove){
     return list.map(x=>{
       const iconUrl=cache.get(baseKey(x))?.icon;
-      return `<span class="pill" title="${esc(x.note)}">${baseIcon(x.base_type,iconUrl)}${itemName(x.base_type)}<small>ilvl ≥ ${x.min_ilvl}</small><b>${x.source==="pin"?tr("必显"):fmt(x.price_chaos)+" C"}</b>${canRemove?`<button data-exclude="${esc(x.base_type)}" aria-label="${tr("必藏")} ${esc(x.base_type)}">×</button>`:""}</span>`;
+      return `<span class="pill" title="${esc(x.note)}">${baseIcon(x.base_type,iconUrl)}${itemName(x.base_type)}<small>ilvl ${bandLabel(x)}</small><b>${x.source==="pin"?tr("必显"):fmt(x.price_chaos)+" C"}</b>${canRemove?`<button data-exclude="${esc(x.base_type)}" aria-label="${tr("必藏")} ${esc(x.base_type)}">×</button>`:""}</span>`;
     }).join("");
   }
   $("selected").innerHTML=chips(expanded?selected:selected.slice(0,20),true)||tr(state.base_pricing_health.priced_count?"暂无符合条件的底材":"尚未拉取白底市价，当前无按价入选的白底");
@@ -360,7 +367,7 @@ function renderPills(){
   });
 }
 function goBases(filter){
-  baseFilter=filter;document.querySelector("[data-tab=bases]").click();
+  baseFilter=filter;baseLimit=72;$("baseSearch").value="";document.querySelector("[data-tab=bases]").click();
   renderBases();$("baseFilters").scrollIntoView({block:"center"});
 }
 $("expand").onclick=()=>{expanded=!expanded;renderPills()};
@@ -368,7 +375,8 @@ $("jump").onclick=()=>goBases("selected");
 function renderBases(){
   if(!compiled)return;
   renderPills();
-  const open=all("#groups details[open]").map(el=>+el.dataset.level);
+
+  const units=new Map(rows.filter(x=>x.api_id).map(x=>[x.api_id,x.base_type]));
   const cache=new Map(state.base_prices.map(x=>[baseKey(x),x]));
   const selected=new Map(compiled.selected_bases.map(x=>[baseKey(x),x]));
   const hot=new Set(compiled.hot_linked_bases.map(baseKey));
@@ -381,23 +389,46 @@ function renderBases(){
     if(hot.has(baseKey(c)))sets.linked.push(c);
     const row=cache.get(baseKey(c));
     if(!row?.pruned_from&&row?.price_chaos>0)sets.priced.push(c);
-    if(!row)sets.unchecked.push(c);
+    if(!row?.price_chaos)sets.unchecked.push(c);
   }
-  $("checked").textContent=tr("上次查询 {0} · {1} 个候选，建议每周刷新",stamp(state.bases_updated),state.candidates.length);
-  $("baseFilters").innerHTML=Object.keys(sets).map((k,i)=>`<button class="${k===baseFilter?"active":""}" data-filter="${k}">${tr(["全部","已入选白底","触发蓝黄联动","已查到价格","未查价"][i])} · ${sets[k].length}</button>`).join("");
-  all("[data-filter]").forEach(btn=>btn.onclick=()=>{baseFilter=btn.dataset.filter;renderBases()});
-  const filtered=sets[baseFilter];
+  $("checked").textContent=tr("缓存 24 小时 · 最近更新 {0} · {1} 个物等档",stamp(state.bases_updated),state.candidates.length);
+  $("baseFilters").innerHTML=Object.keys(sets).map((k,i)=>`<button class="${k===baseFilter?"active":""}" data-filter="${k}">${tr(["全部","已入选白底","触发蓝黄联动","有效报价","暂无有效报价"][i])} · ${sets[k].length}</button>`).join("");
+  all("[data-filter]").forEach(btn=>btn.onclick=()=>{baseFilter=btn.dataset.filter;baseLimit=72;renderBases()});
+  const term=$("baseSearch").value.trim().toLowerCase();
+  const matching=sets[baseFilter].filter(c=>!term||[c.base_type,state.i18n_items[c.base_type]].some(n=>n?.toLowerCase().includes(term)));
+  matching.sort((a,b)=>(cache.get(baseKey(b))?.price_chaos||0)-(cache.get(baseKey(a))?.price_chaos||0));
+  $("moreBases").hidden=matching.length<=baseLimit;
+  $("moreBases").textContent="显示更多 · "+Math.min(baseLimit,matching.length)+" / "+matching.length;
+  const filtered=matching.slice(0,baseLimit);
   $("groups").innerHTML=[...new Set(filtered.map(x=>x.min_ilvl))].sort((a,b)=>a-b).map(level=>{
     const list=filtered.filter(c=>c.min_ilvl===level);
-    return `<details class="panel" data-level="${level}" ${baseFilter!=="all"||open.includes(level)||level===1?"open":""}><summary>ilvl ≥ ${level} · ${list.length}</summary><div class="group">${list.map(c=>{
+    return `<details class="panel" data-level="${level}" open><summary>ilvl ${bandLabel(cache.get(baseKey(list[0]))||list[0])} · ${list.length}</summary><div class="group">${list.map(c=>{
       const name=c.base_type, key=baseKey(c), data=cache.get(key), v=data?.price_chaos;
       const idx=b.custom_candidates.findIndex(x=>x.base_type===name&&x.min_ilvl===level);
-      const price=data?.pruned_from?tr("依物等 {0} 跳过",data.pruned_from):v?fmt(v)+" C":tr(data?"无报价":"未查价");
+      const price=data?.expired?"待更新":data?.pruned_from?tr("依物等 {0} 跳过",data.pruned_from):v?fmt(v)+" C":tr(data?"无报价":"未查价");
+      const official=data?.comparison||(data?.method!=="way"?data:null);
+      const samples=official?.samples||[];
+      const quality={high:"高",medium:"中",low:"低",very_low:"极低",invalid:"无效"};
+      const basis=v&&data?.method==="way"?data.percentile.toUpperCase()+(data.multiplier<1?" × "+Math.round(100*data.multiplier)+"%":""):"";
+      const quote=data?.method==="way"?`<div class="way-prices">${["p10","p25","p50"].map(k=>`<span class="${v&&data.percentile===k?"gold":""}">${k.toUpperCase()} <b>${fmt(data[k])}E</b></span>`).join("")}</div>
+        <small class="way-info" title="统计起始日 ${esc(data.price_from)} · 最近挂牌日 ${esc(data.latest)}（UTC）">可信度${quality[data.confidence]} · ${data.count} 条 · 最近 ${esc(data.latest)||"—"}${basis?" · "+basis:""}</small>`:"";
+      const url=official?.query_id?"https://www.pathofexile.com/trade2/search/poe2/"+encodeURIComponent(p.league)+"/"+encodeURIComponent(official.query_id):"";
+      const evidence=samples.map((s,i)=>`<span class="${i<3?"gold":""}">${fmt(s.amount)} ${itemName(units.get(s.currency)||s.currency)} · ${fmt(s.chaos)} C</span>`).join("");
       return `<article><span class="bname">${baseIcon(name,data?.icon)}<span>${itemName(name)}<small>${esc(c.note)} ${selected.has(key)?tr("已入选白底"):""} ${hot.has(key)?tr("热门联动"):""}</small></span></span><span class="gold" title="${stamp(data?.checked_at)}">${price}</span>
       <select class="pin" data-base="${esc(name)}" aria-label="${tr("白底筛选")} ${esc(name)}"><option>${tr("自动")}</option><option ${b.pin_show.includes(name)?"selected":""}>${tr("必显")}</option><option ${b.pin_hide.includes(name)?"selected":""}>${tr("必藏")}</option></select>
-      ${idx>=0?`<button data-remove="${idx}">${tr("移除")}</button>`:""}</article>`;
+      ${idx>=0?`<button data-remove="${idx}">${tr("移除")}</button>`:""}
+      ${quote}<div class="quote-actions row">
+        <button data-requote="${esc(key)}" ${baseRun?"disabled":""}>官方单件查价</button>
+        ${url?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">官方交易 ↗</a>`:""}
+        ${official&&!official.expired&&!official.pruned_from?`<details><summary>即时购买 · ${fmt(official.price_chaos)} C · ${samples.length} 家</summary>
+        <div class="samples"><small>${stamp(official.checked_at)} · 最低 ${Math.min(3,samples.length)} 家取中位数，换算失败 ${official.excluded||0} 条</small>${evidence||"暂无有效样本"}</div></details>`:""}
+      </div></article>`;
     }).join("")}</div></details>`;
   }).join("")||tr("暂无符合条件的底材");
+  all("[data-requote]").forEach(btn=>btn.onclick=()=>{
+    const item=candidates.get(btn.dataset.requote);
+    if(item)startBaseRefresh({mode:"single",base_type:item.base_type,min_ilvl:item.min_ilvl});
+  });
   all("[data-base]").forEach(el=>el.onchange=()=>{
     const name=el.dataset.base;
     ["pin_show","pin_hide"].forEach((k,i)=>{
@@ -411,7 +442,7 @@ function renderBases(){
 $("addBase").onsubmit=async e=>{
   e.preventDefault();
   const item={base_type:$("baseName").value.trim(),min_ilvl:+$("ilvl").value,note:$("note").value};
-  if(state.candidates.some(c=>c.base_type===item.base_type&&c.min_ilvl===item.min_ilvl))return toast(tr("此底材与物等已存在"));
+  if(p.bases.custom_candidates.some(c=>c.base_type===item.base_type&&c.min_ilvl===item.min_ilvl))return toast(tr("此底材与物等已存在"));
   p.bases.custom_candidates.push(item);queue(true);
   try{await flush();e.target.reset();toast(tr("已添加候选"))}catch(e){p.bases.custom_candidates.pop();toast(e.message)}
 };
@@ -434,19 +465,34 @@ function leagueOptions(){
   $("league").innerHTML=[...new Set([p.league,...leagues])].map(n=>`<option>${esc(n)}</option>`).join("");
 }
 $("league").onchange=()=>{p.league=$("league").value;queue(true)};
-action("refresh",async()=>{
-  await flush();
-  $("updated").textContent=tr("正在获取全部类别与分页…");
-  try{await api("market/refresh",{});await init();toast(tr("市价已刷新"))}
-  catch(e){metadata();throw e}
-});
+let bulkBusy=false;
+async function bulkRefresh(onlyBases){
+  if(bulkBusy)return;
+  bulkBusy=true;
+  $("refresh").disabled=$("refreshBases").disabled=true;
+  try{
+    await flush();
+    $("updated").textContent=onlyBases?"正在更新 POE2WAY…":"正在刷新市价与白底行情…";
+    const result=await api(onlyBases?"way":"market/refresh",{force:onlyBases});
+    await init();
+    const msg={updated:"白底行情已更新",cached:"正在使用有效的白底缓存",unavailable:"POE2WAY 暂不可用，保留原缓存，仅有效报价参与筛选"};
+    toast((onlyBases?"":result.market_failed?"通货刷新失败，沿用已有汇率 · ":"市价已刷新 · ")+msg[result.way]);
+  }finally{
+    bulkBusy=false;
+    $("refresh").disabled=false;
+    $("refreshBases").disabled=!!baseRun;
+    metadata();
+  }
+}
+action("refresh",()=>bulkRefresh(false));
+action("refreshBases",()=>bulkRefresh(true));
 let baseRun=null;
 const scanLabels={weapon:"武器",armour:"防具","accessory.ring":"戒指","accessory.amulet":"项链","accessory.belt":"腰带"};
 function baseProgressText(run){
   if(run.starting)return tr("正在启动白底查询…");
   const {done,total,current,phase,eta_seconds,rate_wait_seconds,skipped}=run.job;
   const percent=total?Math.round(100*done/total):0;
-  const stage={radar_scan:"阶段 1/2：高价热门扫雷",verify:"阶段 1/2：热门底价验证",backfill:"阶段 2/2：自动补齐缺漏/过期底材"};
+  const stage={quick:"快速查价",fetching:"即时购买查价",radar_scan:"阶段 1/2：高价热门扫雷",verify:"阶段 1/2：热门底价验证",backfill:"阶段 2/2：自动补齐缺漏/过期底材"};
   const parts=[tr(stage[phase]||"刷新白底"),tr("更新中 {0} / {1} ({2}%)",done,total,percent)];
   if(current){
     const match=current.match(/^(.*) · i(\d+)$/);
@@ -455,19 +501,15 @@ function baseProgressText(run){
     parts.push(tr("当前：{0}",localized+(match?` (ilvl≥${match[2]})`:"")));
   }
   if(skipped)parts.push(tr("已跳过 {0} 个",skipped));
-  if(eta_seconds!=null)parts.push(tr("预计剩余 {0} 秒",eta_seconds));
+  if(phase==="backfill"&&run.job.phase1_done)parts.unshift("热门报价已就绪");
+  if(eta_seconds>0)parts.push(eta_seconds>=60?tr("预计剩余约 {0} 分钟",Math.ceil(eta_seconds/60)):tr("预计剩余 {0} 秒",eta_seconds));
   if(rate_wait_seconds)parts.push(tr("限流等待 {0} 秒",rate_wait_seconds));
   return parts.join(" · ");
 }
 function renderBaseProgress(){
   const run=baseRun;
-  const busy=run&&(run.starting?tr("正在启动白底查询…"):tr("更新中 {0}/{1}",run.job.done,run.job.total));
-  for(const id of ["trade","refreshBases"]){
-    const button=$(id);
-    button.disabled=!!run;
-    const label=busy||tr(id==="trade"?"刷新白底":"更新白底价格");
-    if(button.textContent!==label)button.textContent=label;
-  }
+  if(!bulkBusy)$("refreshBases").disabled=!!run;
+  all("[data-requote]").forEach(el=>el.disabled=!!run);
   const message=run?baseProgressText(run):"";
   for(const [panel,bar,progress,cancel] of [
     ["job","bar","progress","cancel"],["baseJob","baseBar","baseProgress","baseCancel"]
@@ -507,8 +549,9 @@ async function monitor(run){
         baseRun=null;
         renderBaseProgress();
         const error=j.error==="long_quota"?"Trade2 长周期配额已用完，请稍后再试。":authLabels[j.error]||authLabels.error;
-        const stopped=j.phase1_done?"已停止补齐，前面已刷新的白底报价已保留":"查询已取消";
-        toast(j.error?tr(error):tr(j.status==="done"?"白底查询完成":stopped));
+        const stopped=j.phase1_done||j.verified?"已停止查询，已刷新的报价已保留":"查询已取消";
+        const complete="官方查价完成";
+        toast(j.error?tr(error):tr(j.status==="done"?complete:stopped));
         await flush();
         await syncBaseResults(null,0);
         return;
@@ -532,7 +575,7 @@ async function monitor(run){
   }
   if(baseRun===run)setTimeout(()=>monitor(run),1000);
 }
-async function startBaseRefresh(){
+async function startBaseRefresh(options={}){
   if(baseRun)return toast(baseProgressText(baseRun));
   if(!state?.rates)return toast(tr("请先刷新本赛季市价"));
   const run={starting:true,cancelling:false,lastSyncedDone:0};
@@ -542,7 +585,7 @@ async function startBaseRefresh(){
   try{
     await flush();
     if(!state.rates)return toast(tr("请先刷新本赛季市价"));
-    run.job=await api("fetch-bases",{});
+    run.job=await api("fetch-bases",options);
     run.starting=false;
     renderBaseProgress();
   }catch(e){toast(e.message)}
@@ -550,7 +593,6 @@ async function startBaseRefresh(){
     if(run.starting){baseRun=null;renderBaseProgress()}
   }
 }
-$("trade").onclick=$("refreshBases").onclick=startBaseRefresh;
 async function cancelBaseRefresh(){
   const run=baseRun;
   if(!run||run.starting||run.cancelling)return;

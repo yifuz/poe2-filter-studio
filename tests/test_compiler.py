@@ -124,7 +124,7 @@ class ExtractionTests(unittest.TestCase):
         )
         self.assertIn("Utility Belt", B["base_candidates"]["1"])
         self.assertIn("Greatsword", B["base_candidates"]["78"])
-        self.assertEqual(len(candidates(B, Policy())), 164)
+        self.assertEqual(len(candidates(B, Policy())), 166)
         self.assertEqual(
             set(B["jewelry"]["preferred"]),
             set(Policy().jewelry_gamble.rings + Policy().jewelry_gamble.amulets),

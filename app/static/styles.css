@@ -249,3 +249,17 @@ footer{padding:24px 0 32px;text-align:center}
 .detect-row{width:100%}
 @media(max-width:1080px){.pickup-cards{grid-template-columns:1fr}}
 .pickup-cards{scroll-margin-top:calc(var(--header-height,62px) + 12px)}
+
+.group{align-items:start}
+.group article{flex-wrap:wrap}
+.quote-actions{width:100%;font-size:12px;color:var(--muted)}
+.quote-actions a{color:var(--gold);text-decoration:none}
+.quote-actions details[open]{width:100%}
+.samples{display:grid;gap:3px;padding-top:6px;font-variant-numeric:tabular-nums}
+
+#percentiles button.active{background:rgba(223,184,121,.16);border-color:var(--gold)}
+#percentiles button{padding:5px 3px;font-size:12px}
+.way-prices,.way-info{width:100%;font-size:12px;color:var(--muted)}
+.way-prices{display:flex;justify-content:space-between;padding:7px;background:var(--field);border-radius:5px;gap:5px;flex-wrap:wrap}
+.way-prices b{font-variant-numeric:tabular-nums}
+#moreBases{display:block;margin:12px auto}

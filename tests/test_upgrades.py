@@ -11,7 +11,7 @@ from starlette.testclient import TestClient
 
 from app import base_health, i18n_fetcher, server, service, storage
 from app.filter_compiler import compile_filter
-from app.market_fetcher import SlidingWindowLimiter, TradeBlock
+from app.market_fetcher import QUOTE_METHOD, SlidingWindowLimiter, TradeBlock, now
 from app.models import Policy, save_policy
 
 
@@ -21,7 +21,7 @@ class BaseRefreshAssets(unittest.TestCase):
             page = client.get("/")
             self.assertEqual(page.status_code, 200)
             for element in ("job", "bar", "progress", "cancel", "baseJob", "baseBar",
-                            "baseProgress", "baseCancel", "trade", "refreshBases", "sessionGuide", "itemLang", "jewelryPresets"):
+                            "baseProgress", "baseCancel", "baseSearch", "refreshBases", "percentiles", "sessionGuide", "itemLang", "jewelryPresets"):
                 self.assertIn(f'id="{element}"', page.text)
             self.assertNotIn("baseMode", page.text)
             self.assertNotIn('id="locales"', page.text)
@@ -39,13 +39,14 @@ class BaseRefreshAssets(unittest.TestCase):
             self.assertIn("jobs/bases/cancel", script.text)
             self.assertIn("applyItemLang", labels.text)
             for phrase in (
-                "更新白底价格",
+                "POE2WAY",
+                "官方单件查价",
                 "阶段 1/2：高价热门扫雷",
                 "阶段 1/2：热门底价验证",
                 "阶段 2/2：自动补齐缺漏/过期底材",
                 "正在启动白底查询…",
-                "连接正常（免登录直连可用），点「刷新白底」开始抓价",
-                "连接正常（已带 POESESSID），点「刷新白底」开始抓价",
+                "连接正常（免登录直连可用），可单件查价",
+                "连接正常（已带 POESESSID），可单件查价",
             ):
                 self.assertIn(phrase, script.text)
 
@@ -185,6 +186,25 @@ class LocalAPI(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("secret-cookie", json.dumps(state))
         return state["base_pricing_health"]
 
+    async def test_forced_and_single_refresh(self):
+        pool = [dict(base_type="Heavy Belt", min_ilvl=n) for n in (81, 82)]
+        calls = []
+
+        async def capture(league, candidates, *args, mode, **kwargs):
+            calls.append((mode, candidates))
+
+        args = (Policy().league, pool, {"chaos": 1}, None)
+        with patch.object(server, "trade_args", return_value=args), patch.object(
+            server, "fetch_base_prices", capture
+        ):
+            for body in ({"mode": "single", **pool[1]}, {"mode": "full"}):
+                response = await self.client.post("/api/fetch-bases", json=body)
+                self.assertEqual(response.status_code, 202)
+                await server.task
+            bad = await self.client.post("/api/fetch-bases", json={"mode": "single", "base_type": "bad"})
+            self.assertEqual(bad.status_code, 400)
+        self.assertEqual(calls, [("full", [dict(pool[1], max_ilvl=82)]), ("full", pool)])
+
     async def test_smart_progress_mid_run_and_cancel_sync(self):
         league = Policy().league
         entered = asyncio.Event()
@@ -201,7 +221,7 @@ class LocalAPI(unittest.IsolatedAsyncioTestCase):
                 raise asyncio.CancelledError
             storage.save(storage.cache_path("bases", league), {
                 "league": league, "mode": mode, "fetched_at": datetime.now(UTC).isoformat(),
-                "items": [dict(base_type="New Base", min_ilvl=82, price_chaos=20, radar=True)],
+                "items": [dict(base_type="New Base", min_ilvl=82, price_chaos=20, radar=True, method=QUOTE_METHOD, checked_at=now())],
             })
 
         self.enterContext(patch.object(server, "trade_args", return_value=(league, [], {}, None)))
@@ -213,7 +233,7 @@ class LocalAPI(unittest.IsolatedAsyncioTestCase):
             sync.reset_mock()
             entered.clear()
             release.clear()
-            r = await self.client.post("/api/fetch-bases", json={})
+            r = await self.client.post("/api/fetch-bases", json={"mode": "smart"})
             self.assertEqual(r.status_code, 202)
             self.assertTrue(r.json()["started_at"])
             await asyncio.wait_for(entered.wait(), 1)
@@ -223,7 +243,7 @@ class LocalAPI(unittest.IsolatedAsyncioTestCase):
             sync.assert_called_once()
             self.assertEqual(job["phase"], "backfill")
             self.assertEqual((job["eta_seconds"], job["rate_wait_seconds"], job["skipped"]), (24, 6, 1))
-            self.assertEqual((await self.client.post("/api/fetch-bases", json={})).status_code, 409)
+            self.assertEqual((await self.client.post("/api/fetch-bases", json={"mode": "smart"})).status_code, 409)
             if stop:
                 await self.client.post("/api/jobs/bases/cancel", json={})
             release.set()
@@ -277,21 +297,31 @@ class LocalAPI(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await self.health())["state"], "auth_error")
             self.assertEqual((await self.client.post("/api/bases/test-auth", json={})).status_code, 409)
 
+    async def test_rate_limit_syncs_only_completed_quotes(self):
+        args = (Policy().league, [], {}, None)
+        for verified in (0, 3):
+            with patch.object(server, "job", {"verified": verified}), patch.object(
+                server, "fetch_base_prices", side_effect=TradeBlock(429, "limited")
+            ), patch.object(server, "sync") as sync:
+                await server.run_bases(args, asyncio.Event(), mode="quick")
+                self.assertEqual(server.job["error"], "rate_limited")
+                self.assertEqual(sync.call_count, int(verified > 0))
+
     async def test_health_age_and_recovery(self):
         self.assertEqual((await self.health())["state"], "unfetched")
         cache = storage.cache_path("bases", Policy().league)
-        for days, state in [(1, "active"), (8, "stale")]:
+        for days, state in [(0, "active"), (1, "stale")]:
             storage.save(
                 cache,
                 {
                     "league": Policy().league,
-                    "items": [{"base_type": "Heavy Belt", "min_ilvl": 1, "price_chaos": 2}],
+                    "items": [{"base_type": "Heavy Belt", "min_ilvl": 1, "price_chaos": 2, "method": QUOTE_METHOD, "checked_at": (datetime.now(UTC) - timedelta(days=days)).isoformat()}],
                     "fetched_at": (datetime.now(UTC) - timedelta(days=days)).isoformat(),
                 },
             )
             h = await self.health()
             self.assertEqual(h["state"], state)
-            self.assertEqual(h["priced_count"], 1)
+            self.assertEqual(h["priced_count"], int(state == "active"))
         await self.client.put("/api/settings", json={"POESESSID": "secret-cookie"})
         args = (Policy().league, [], {}, "secret-cookie")
         with patch.object(server, "fetch_base_prices", side_effect=TradeBlock(403, "denied")):
@@ -355,7 +385,7 @@ class LocalAPI(unittest.IsolatedAsyncioTestCase):
             )
             return {"coverage": {}}
 
-        with patch.object(server, "fetch_market", fetch):
+        with patch.object(server, "fetch_market", fetch), patch.object(server, "refresh_way", return_value="cached"):
             r = await self.client.post("/api/market/refresh", json={})
             self.assertTrue(r.json()["write"]["changed"])
         self.assertIn('BaseType == "Chaos Orb"', self.target.read_text("utf8"))
@@ -365,7 +395,7 @@ class LocalAPI(unittest.IsolatedAsyncioTestCase):
                 storage.cache_path("bases", league),
                 {
                     "league": league,
-                    "items": [{"base_type": "Heavy Belt", "min_ilvl": 1, "price_chaos": 12}],
+                    "items": [{"base_type": "Heavy Belt", "min_ilvl": 1, "price_chaos": 12, "method": QUOTE_METHOD, "checked_at": now()}],
                     "fetched_at": datetime.now(UTC).isoformat(),
                 },
             )

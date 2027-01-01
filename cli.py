@@ -12,6 +12,7 @@ from app.market_fetcher import fetch_base_prices, fetch_market
 from app.models import Policy, load_policy, save_policy
 from app.service import compile_current, trade_args
 from app.storage import atomic
+from app.way import refresh_way
 
 
 def merge(old, patch):
@@ -63,8 +64,10 @@ def main():
     if args.cmd == "fetch-bases":
         if args.limit is not None and args.limit < 1:
             raise ValueError("--limit 必须为正数")
-        mode = "full" if args.force_full or args.limit else "smart"
-        data = asyncio.run(fetch_base_prices(*trade_args(p), mode=mode, policy=p, limit=args.limit))
+        if not args.force_full and args.limit is None:
+            return {"league": p.league, "way": asyncio.run(refresh_way(p.league))}
+        mode = "full"
+        data = asyncio.run(fetch_base_prices(*trade_args(p, legacy=True), mode=mode, policy=p, limit=args.limit))
         return data
     result = compile_current(p)
     if args.cmd == "diff":

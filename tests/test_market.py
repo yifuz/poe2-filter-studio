@@ -176,6 +176,35 @@ class Market(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(market.search_limiter.wait_seconds(), 122)
         self.assertEqual(market.fetch_limiter.wait_seconds(), 0)
 
+    def test_buyout_pricing_and_currency_conversion(self):
+        self.assertEqual(market.trade_query("Heavy Belt", 81)["query"]["status"]["option"], "securable")
+        rates = market.trade_rates({"rates": RATES, "currencies": [
+            {"api_id": "chance", "price_chaos": 0.7},
+            {"api_id": "invalid", "price_chaos": None},
+        ]})
+        rows = []
+        for seller, price in [("A", 1), ("a", 1), ("A", 1), ("B", 2), ("C", 3), ("D", 30)]:
+            row = listing("chance", price)
+            row["listing"]["account"] = {"name": seller}
+            rows.append(row)
+        result = market.estimate_listings(rows + [listing("invalid", 2), {"gone": True}], rates)
+        self.assertEqual(result["price_chaos"], 1.4)
+        self.assertEqual(len(result["samples"]), 4)
+        self.assertEqual(result["excluded"], 1)
+        self.assertNotIn("account", str(result))
+        self.assertIsNone(market.listing_price([listing("invalid", 3)], rates))
+
+    def test_quote_expiry_is_per_row(self):
+        current = datetime.now(UTC)
+        valid = dict(price_chaos=5, checked_at=(current-timedelta(hours=23)).isoformat(),
+                     method=market.QUOTE_METHOD)
+        cache = {"fetched_at": market.now(), "items": [
+            valid, dict(valid, checked_at=(current-timedelta(hours=24)).isoformat()),
+            dict(valid, method="legacy"), dict(valid, checked_at="invalid")]}
+        self.assertEqual([row["price_chaos"] for row in market.usable_bases(cache)["items"]],
+                         [5, None, None, None])
+        self.assertEqual(cache["items"][1]["price_chaos"], 5)
+
     async def test_trade(self):
         progress = []
 
@@ -192,7 +221,7 @@ class Market(unittest.IsolatedAsyncioTestCase):
                 )
                 return httpx.Response(200, json={"id": "q", "result": [str(i) for i in range(20)]})
             self.assertEqual(r.url.params["query"], "q")
-            self.assertEqual(len(r.url.path.split(",")), 8)
+            self.assertEqual(len(r.url.path.split(",")), 10)
             rows = [
                 listing("chaos", 0.2),
                 listing("divine", 1),
@@ -207,7 +236,7 @@ class Market(unittest.IsolatedAsyncioTestCase):
         result = await market.fetch_base_prices(
             "Test", [CANDIDATE], RATES, "test-only", lambda *x: progress.append(x), mode="full"
         )
-        self.assertEqual(result["items"][0]["price_chaos"], 3)
+        self.assertEqual(result["items"][0]["price_chaos"], 0.2)
         self.assertNotIn("test-only", str(snapshot("bases", "Test")))
         self.assertEqual([x[0] for x in progress], [0, 1])
 
@@ -232,7 +261,7 @@ class Market(unittest.IsolatedAsyncioTestCase):
         cache = await asyncio.wait_for(market.fetch_base_prices("Test", pool, RATES, mode="full"), 2)
         self.assertEqual(len(cache["items"]), 2)
 
-    async def test_incremental_cascade_and_seven_day_cache(self):
+    async def test_incremental_cascade_and_daily_cache(self):
         checked = []
 
         def handle(r):
@@ -258,19 +287,52 @@ class Market(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([i for n, i in checked if n == name], [82, 1])
             pruned = [r for r in cache["items"] if r["base_type"] == name and r.get("pruned_from") == 82]
             self.assertEqual(len(pruned), 2)
-            self.assertEqual(pruned[0]["price_chaos"], 0.5 if name == "Cheap" else None)
+            self.assertIsNone(pruned[0]["price_chaos"])
         checked.clear()
         await market.fetch_base_prices("Test", pool, RATES, mode="incremental")
         self.assertFalse(checked)
         for r in cache["items"]:
             if r["min_ilvl"] == 1:
-                r["checked_at"] = (datetime.now(UTC) - timedelta(days=7)).isoformat()
+                r["checked_at"] = (datetime.now(UTC) - timedelta(hours=24)).isoformat()
         save(cache_path("bases", "Test"), cache)
         await market.fetch_base_prices("Test", pool, RATES, mode="incremental")
         self.assertEqual(len(checked), 3)
         checked.clear()
         await market.fetch_base_prices("Test", pool, RATES, mode="full")
         self.assertEqual(len(checked), 12)
+
+    async def test_official_comparison_limits_item_level(self):
+        def handle(request):
+            query = json.loads(request.content)["query"]
+            self.assertEqual(query["status"]["option"], "securable")
+            self.assertEqual(query["filters"]["req_filters"]["filters"]["ilvl"], {"min": 81, "max": 81})
+            return httpx.Response(200, json={"id": "q", "result": []})
+
+        self.transport(handle)
+        result = await market.fetch_base_prices("Test", [dict(CANDIDATE, max_ilvl=81)], RATES, mode="full")
+        self.assertEqual(result["items"][0]["max_ilvl"], 81)
+
+    async def test_quick_refresh_prioritizes_and_resumes_without_scanning(self):
+        seen = []
+
+        def handle(r):
+            if r.method == "POST":
+                seen.append(json.loads(r.content)["query"]["type"])
+                return httpx.Response(200, json={"id": "q", "result": ["1"]})
+            return httpx.Response(200, json={"result": [listing("chaos", 3)]})
+
+        self.transport(handle)
+        pool = [dict(base_type=f"Base {i}", min_ilvl=82) for i in range(30)] + [CANDIDATE]
+        save(cache_path("bases", "Test"), {"league": "Test", "items": [
+            dict(pool[5], price_chaos=99),
+            dict(pool[6], price_chaos=100, method=market.QUOTE_METHOD, checked_at=market.now()),
+        ]})
+        for count in (10, 20, 30, 30):
+            await market.fetch_base_prices("Test", pool, RATES, mode="quick")
+            self.assertEqual(len(seen), count)
+        self.assertEqual(seen[:2], ["Heavy Belt", "Base 5"])
+        self.assertNotIn("Base 6", seen)
+        self.assertEqual(len(set(seen)), 30)
 
     async def test_smart_refresh_backfills_only_stale_and_missing(self):
         searches = []
@@ -280,7 +342,7 @@ class Market(unittest.IsolatedAsyncioTestCase):
         stale = (datetime.now(UTC) - timedelta(days=8)).isoformat()
         save(cache_path("bases", "Test"), {"league": "Test", "items": [
             dict(pool[2], checked_at=stale, price_chaos=25),
-            dict(CANDIDATE, checked_at=market.now(), price_chaos=12),
+            dict(CANDIDATE, method=market.QUOTE_METHOD, checked_at=market.now(), price_chaos=12),
         ]})
 
         def handle(request):
@@ -291,7 +353,7 @@ class Market(unittest.IsolatedAsyncioTestCase):
 
         def checkpoint():
             milestones.append(searches.copy())
-            self.assertEqual(snapshot("bases", "Test")["radar_checked"], 2)
+            self.assertEqual(snapshot("bases", "Test")["radar_checked"], 3)
 
         self.transport(handle)
         cache = await market.fetch_base_prices("Test", pool, RATES, on_phase1_done=checkpoint)
@@ -301,7 +363,7 @@ class Market(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({r["min_ilvl"] for r in cache["items"] if r.get("pruned_from")}, {78, 81})
         searches.clear()
         await market.fetch_base_prices("Test", pool, RATES, on_phase1_done=checkpoint)
-        self.assertEqual(searches, priority)
+        self.assertEqual(searches, [])
         self.assertEqual(len(milestones), 2)
 
     async def test_smart_cancel_keeps_verified_and_partial_backfill(self):

@@ -7,6 +7,8 @@ from threading import RLock
 
 from .filter_compiler import compile_filter
 from .profile import GAME, discover, inspect_filter
+from .market_fetcher import trade_rates
+from .way import base_snapshot
 from .models import candidates
 from .storage import LOCAL, RUNTIME_ROOT, TEMPLATE, atomic, read, save, snapshot
 
@@ -16,7 +18,7 @@ def compile_current(p):
         read(TEMPLATE),
         p,
         snapshot("market", p.league),
-        snapshot("bases", p.league),
+        base_snapshot(p),
         snapshot("market", p.league, True),
     )
     if result.validation_warnings:
@@ -24,12 +26,16 @@ def compile_current(p):
     return result
 
 
-def trade_args(p, limit=None):
-    rates = snapshot("market", p.league).get("rates")
+def trade_args(p, limit=None, *, legacy=False):
+    rates = trade_rates(snapshot("market", p.league))
     if not rates:
         raise ValueError("请先刷新该赛季市价以获取汇率")
     session = read(LOCAL, {}).get("POESESSID")
-    pool = candidates(read(TEMPLATE), p, snapshot("bases", p.league))
+    pool = candidates(read(TEMPLATE), p, snapshot("bases", p.league) if legacy else base_snapshot(p))
+    known = {(c["base_type"], c["min_ilvl"]) for c in pool}
+    for name in dict.fromkeys(p.bases.pin_show):
+        if (name, 1) not in known:
+            pool.append({"base_type": name, "min_ilvl": 1})
     return p.league, pool[:limit], rates, session
 
 
